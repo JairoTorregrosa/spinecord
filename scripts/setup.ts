@@ -635,7 +635,10 @@ const readJson = <T>(path: string): T => {
   }
 };
 const robots = (): Robots => readJson<Robots>(join(SKILL, "robots.json"));
-const loadState = (): State => (existsSync(STATE_FILE) ? readJson<State>(STATE_FILE) : { profile: "credits" });
+const loadState = (): State => {
+  const s: State = existsSync(STATE_FILE) ? readJson<State>(STATE_FILE) : { profile: "credits" };
+  return { ...s, profile: s.profile ?? "credits" };
+};
 function saveState(s: State): void {
   mkdirSync(WORKSHOP, { recursive: true });
   writeFileSync(STATE_FILE, `${JSON.stringify(s, null, 2)}\n`);
@@ -1520,15 +1523,15 @@ export async function main(argv: string[]): Promise<number> {
       const p = opt("--profile");
       if (p !== undefined && !/^[\w-]+$/.test(p))
         return print(step, [{ status: "fail", what: "profile", why: `"${p}": use only letters, digits, _ and -` }]);
-      if (s.pays === "app")
-        return print(step, [
-          { status: "ok", what: "login", why: "not needed: the app's login pays (setup choose app)" },
-        ]);
       if (p !== undefined && p !== s.profile) {
         s.profile = p;
         s.org = undefined;
         saveState(s);
       }
+      if (s.pays === "app")
+        return print(step, [
+          { status: "ok", what: "login", why: "not needed: the app's login pays (setup choose app)" },
+        ]);
       return print(step, await login(s));
     }
     case "workshop": {

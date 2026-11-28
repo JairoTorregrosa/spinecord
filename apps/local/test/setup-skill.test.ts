@@ -719,6 +719,13 @@ test("setup choose records the payer; status of the app path shows no LOGIN and 
     const bad = setup("report");
     expect(bad.code).toBe(1);
     expect(bad.out).toMatch(/^fail\s+profile\s/m);
+    // its repair line works on the app path too: login saves the profile before saying it is not needed
+    expect(setup("login", "--profile", "credits").code).toBe(0);
+    expect(state().profile).toBe("credits");
+    expect(setup("report").out).not.toMatch(/^fail\s+profile\s/m);
+    // a state file without a profile reads as the default one
+    writeFileSync(file, JSON.stringify({ pays: "app" }));
+    expect(setup("report").out).not.toMatch(/^fail\s+profile\s/m);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -833,7 +840,7 @@ test("only spinecord's own page counts as a running robot session, and a skip is
   expect(smokeSkip(false)).toMatchObject({ save: false, line: { status: "todo", what: "smoke" } });
 });
 
-test("a plain server on the view port is not spinecord: status says none, and smoke saves no skip", async () => {
+test("a plain server on the view port is not a spinecord view", async () => {
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("hello") });
   try {
     const body = await (await fetch(`http://127.0.0.1:${server.port}/`)).text();
