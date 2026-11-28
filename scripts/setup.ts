@@ -1390,7 +1390,7 @@ export function restartLine(platform: string, profile: string, pays: Pays | unde
     why: "Claude Code reads the new registration when it starts again",
     next:
       pays === "app"
-        ? `the person starts a new session in the folder ${WORKSHOP} (Claude desktop app: Code tab, the folder control), and talks to the robot there`
+        ? `the person first closes or archives the chat that drives the robot (its spinecord holds the view port until then), then starts a new session in the folder ${WORKSHOP} (Claude desktop app: Code tab, the folder control), and talks to the robot there`
         : // the window runs claude in place of its shell: after /exit no shell is left to type in
           `the person types /exit in the robot's Claude Code; then run bun scripts/setup.ts window (a new window runs ${launchLine(platform, profile)})`,
   };
