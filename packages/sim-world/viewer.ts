@@ -165,6 +165,10 @@ export function mountViewer(opts: ViewerOptions): Viewer {
     }
     host.tick();
     const world = host.world;
+    if (world.fallen) {
+      say("The robot has fallen: stand it back up (reset, restore or the hand) before training", true);
+      return;
+    }
     const req: TrainRequest = {
       cfg: world.cfg,
       pose: { ...world.pose },

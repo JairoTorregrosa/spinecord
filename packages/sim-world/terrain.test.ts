@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Terrain, slopeDeg, type TerrainPiece } from "./terrain";
-import { FALL_TILT_DEG, NO_NOISE, ObstacleError, World, parseWorld } from "./world";
+import { FALL_TILT_DEG, NO_NOISE, ObstacleError, Rng, World, parseWorld } from "./world";
+import { parseTrainingSpec, randomStart } from "./learn";
 import { readWorldChannel, worldChannelSpecs } from "./channels";
-import { EXAMPLES, quietWorld } from "./testkit";
+import { EXAMPLES, example, quietWorld } from "./testkit";
 
 const DEG = 180 / Math.PI;
 const BODY = { front_cm: 8, back_cm: 10, half_width_cm: 6 };
@@ -400,4 +401,17 @@ describe("a world with terrain", () => {
     expect(c.terrain!.pieces).toEqual(w.terrain!.pieces);
     expect(c.rest).toEqual(w.rest);
   });
+});
+
+test("training starts only where the robot rests, and a fallen twin is stood up before it is copied", () => {
+  const w = terrainWorld([RAMP_JSON, TOP_JSON]);
+  const anywhere = parseTrainingSpec({
+    ...example("line-oval.reach-D.training.json"),
+    start: { kind: "anywhere" },
+  });
+  for (let i = 1; i <= 300; i++) expect(w.placeProblem(randomStart(w, anywhere, new Rng(i)))).toBeNull();
+  w.setPose({ x: 110, y: 50, th: 0 });
+  roll(w, 60);
+  expect(w.fallen).not.toBeNull();
+  expect(() => w.clone()).toThrow(/has fallen/);
 });

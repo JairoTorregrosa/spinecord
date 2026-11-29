@@ -1035,6 +1035,7 @@ export class World {
 
   /** Independent copy (same configuration, pose and drivetrain) with another seed. */
   clone(seed = this.seed): World {
+    if (this.fallen) throw new Error("the robot has fallen: stand it back up (reset, restore or the hand) first");
     return new World({ ...this.cfg, start: { ...this.pose } }, seed, this.drive ? { ...this.drive } : null);
   }
 
