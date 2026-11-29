@@ -1,0 +1,42 @@
+{
+  "robot": "orugas",
+  "ends_at": "meta",
+  "route": [
+    {
+      "go_to": [90, 117]
+    },
+    {
+      "go_to": [125, 117]
+    },
+    {
+      "go_to": [160, 117]
+    },
+    {
+      "go_to": [182, 50]
+    }
+  ],
+  "hard_part": {
+    "says": "Derecho, sube el escalón bajo (1 cm) y el alto lo atasca.",
+    "steps": [
+      {
+        "drive": 100
+      }
+    ],
+    "reason": "stalled",
+    "expect": [
+      {
+        "channel": "blocked_by",
+        "matches": "^step escalon_alto 2\\.5$"
+      },
+      {
+        "channel": "tilt",
+        "index": 0,
+        "equals": 1
+      },
+      {
+        "channel": "fallen",
+        "matches": "^$"
+      }
+    ]
+  }
+}

@@ -24,7 +24,6 @@ import { MAX_SIBLING_WORLD_BYTES, REPO, loadConfig, mapNameMismatches } from "..
 import { LocalRobot } from "../src/robot";
 import { twinRuntime } from "../src/sources";
 import { callTool } from "../src/tools";
-import { ROUTES } from "./terrain-routes";
 
 const DEPLOYMENTS = join(REPO, "deployments");
 const jsonIn = (dir: string): string[] =>
@@ -146,8 +145,11 @@ for (const d of deployments)
             if (cfg.terrain) {
               // The search below sees the floor plan only: on terrain it is a necessary condition, not a proof (an
               // edge too high, a slope too steep or a fall are not walls to it, and a bridge narrower than a spin is
-              // a wall to it). A terrain world is proven by driving it: terrain-worlds.test.ts drives its route here.
-              expect(Object.keys(ROUTES), `${cfg.name} has a scripted route`).toContain(cfg.name);
+              // a wall to it). A terrain world is proven by driving it: routes.test.ts drives the route in the
+              // deployment's routes/<world>.json.
+              expect(existsSync(join(DEPLOYMENTS, d.name, "routes", basename(file))), `${cfg.name} has a route`).toBe(
+                true,
+              );
             }
             const unreached = [
               ...cfg.zones

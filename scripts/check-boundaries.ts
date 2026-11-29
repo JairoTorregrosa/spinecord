@@ -18,6 +18,24 @@ const extra = existsSync(LOCAL)
   : [];
 const TERMS = new RegExp(["taller", "workshop", "facilitat", "\\bmesa\\b", "\\btable_id\\b", ...extra].join("|"), "i");
 const EXT = /\.(ts|tsx|js|mjs|cjs|json|jsonc|html|md|txt|sql|py|toml|yaml|yml)$/;
+// The maps of the deployments (deployments/<name>/worlds/<map>.json): code names none of them in a string. Tests are
+// exempt: they load a deployment's files to check them (a generic test iterates over the folder instead).
+const DEPLOYMENTS = join(root, "deployments");
+const MAPS = existsSync(DEPLOYMENTS)
+  ? readdirSync(DEPLOYMENTS).flatMap((d) => {
+      const dir = join(DEPLOYMENTS, d, "worlds");
+      return existsSync(dir) && statSync(dir).isDirectory()
+        ? readdirSync(dir)
+            .filter((f) => f.endsWith(".json"))
+            .map((f) => f.slice(0, -".json".length))
+        : [];
+    })
+  : [];
+const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const MAP_LITERAL = MAPS.length
+  ? new RegExp(`["'\`](${[...new Set(MAPS)].map(escape).join("|")})(\\.json)?["'\`]`)
+  : null;
+const isTest = (rel: string) => /\.test\.tsx?$/.test(rel) || /(^|\/)test\//.test(rel);
 const KINDS = ["packages", "apps"] as const;
 // unit → units it must not import (ARCHITECTURE.md dependency direction). A unit is `packages/<name>` or
 // `apps/<name>`. No package imports an app, whatever this table says.
@@ -94,6 +112,11 @@ for (const unit of units) {
       .forEach((line, i) => {
         if (TERMS.test(line))
           problems.push(`${rel}:${i + 1}: use-specific term → move it to deployments/: ${line.trim().slice(0, 120)}`);
+        const map = MAP_LITERAL && !isTest(rel) ? line.match(MAP_LITERAL) : null;
+        if (map)
+          problems.push(
+            `${rel}:${i + 1}: names the map "${map[1]}" → a map is data in deployments/: ${line.trim().slice(0, 120)}`,
+          );
         const m = line.match(
           /from\s+["'`]([^"'`]+)["'`]|\bimport\s*\(?\s*["'`]([^"'`]+)["'`]|\brequire\(\s*["'`]([^"'`]+)["'`]/,
         );

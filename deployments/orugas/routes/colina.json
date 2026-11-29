@@ -1,0 +1,45 @@
+{
+  "robot": "orugas",
+  "ends_at": "meta",
+  "route": [
+    {
+      "face": 35
+    },
+    {
+      "drive": 95
+    },
+    {
+      "go_to": [128, 92]
+    },
+    {
+      "go_to": [115, 108]
+    }
+  ],
+  "hard_part": {
+    "says": "Derecho cuesta arriba las orugas patinan y no sube más.",
+    "steps": [
+      {
+        "face": 90
+      },
+      {
+        "drive": 80
+      }
+    ],
+    "events": ["too_steep"],
+    "expect": [
+      {
+        "channel": "blocked_by",
+        "matches": "^steep 26\\.\\d$"
+      },
+      {
+        "channel": "pose",
+        "index": 1,
+        "below": 60
+      },
+      {
+        "channel": "fallen",
+        "matches": "^$"
+      }
+    ]
+  }
+}

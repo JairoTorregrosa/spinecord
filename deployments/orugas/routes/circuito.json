@@ -1,0 +1,32 @@
+{
+  "robot": "orugas",
+  "ends_at": "meta",
+  "route": [
+    {
+      "go_to": [112, 47]
+    },
+    {
+      "go_to": [112, 155]
+    }
+  ],
+  "hard_part": {
+    "says": "Pasada la curva, si sigue derecho se cae de la meseta.",
+    "steps": [
+      {
+        "go_to": [112, 47]
+      },
+      {
+        "face": 0
+      },
+      {
+        "drive": 45
+      }
+    ],
+    "expect": [
+      {
+        "channel": "fallen",
+        "matches": "^fell from meseta"
+      }
+    ]
+  }
+}

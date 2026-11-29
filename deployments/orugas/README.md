@@ -1,6 +1,6 @@
 # deployments/orugas
 
-Un EV3 de orugas con un teléfono de pie al frente (su pantalla es la cara) y el sensor infrarrojo encima. Datos solamente: un archivo de robot y seis mapas para su gemelo.
+Un EV3 de orugas con un teléfono de pie al frente (su pantalla es la cara) y el sensor infrarrojo encima. Datos solamente: un archivo de robot, los mapas para su gemelo y la ruta de cada mapa con terreno.
 
 | Archivo | Qué es |
 |---|---|
@@ -16,6 +16,7 @@ Un EV3 de orugas con un teléfono de pie al frente (su pantalla es la cara) y el
 | `worlds/escalones.json` | Terreno: un escalón de 1 cm se sube; el siguiente sube 2,5 cm más, demasiado para las orugas (suben hasta 1,75 cm, el radio de la rueda dentada): hay que rodearlo por el `pasillo` (punto `rodeo`). |
 | `worlds/colina.json` | Terreno: una ladera de 28,5° hasta la `cima` (21,7 cm); de frente las orugas patinan (sostienen hasta 26,6°), así que hay que subir en diagonal sin inclinarse de lado más de 30°. |
 | `worlds/circuito.json` | Terreno: rampa de subida, una curva de 90° a la izquierda sobre la `meseta` (10 cm) y una rampa de bajada hasta la `meta`; si no gira en la curva, se cae de la meseta. |
+| `routes/<mapa>.json` | La ruta de un mapa con terreno, para las pruebas: el robot que la hace (`robot`), los pasos desde la salida (`go_to` [x, y], `face` grados, `drive` cm), el punto donde termina (`ends_at`) y la parte difícil hecha mal (`hard_part`: sus pasos y lo que `sim.world` lee después). El formato está en `apps/local/test/routes.test.ts`. |
 
 Arrancar el gemelo con la vista 3D:
 
@@ -31,4 +32,4 @@ y abrir `http://127.0.0.1:8769/`.
 
 Todos los mapas de `worlds/` están cargados en el gemelo desde que arranca, sin reiniciar nada. La persona le dice a Claude, por ejemplo, "usa el mapa laberinto" o "cámbiame al slalom", y Claude llama `sim.world use_map` con el nombre del archivo sin `.json`: `sala`, `laberinto`, `pista`, `slalom`, `reparto`, `bodega`, `rampa`, `puente`, `escalones`, `colina` o `circuito`. Cada mapa dice en `description` qué hay que hacer en él, y Claude lo lee al cambiar. El robot aparece en la salida de ese mapa, la vista 3D lo dibuja al instante y Desde ese momento "Restaurar mundo" devuelve ese mapa entero, tal como está en su archivo, con el robot en su salida. Un nombre que no existe se rechaza con la lista de los que hay. Un archivo nuevo en `worlds/` con `"schema": "spinecord/world@1"` es un mapa más en el próximo arranque.
 
-`apps/local/test/worlds.test.ts` comprueba cada mapa con cada robot con `twin` de este despliegue: que el archivo se llame como el mundo de adentro, que el robot quepa en la salida, dentro de una zona con nombre, y que desde ahí llegue a todas las demás zonas y puntos girando sobre sí mismo en cualquier parte del camino (sin empujar nada).
+`apps/local/test/worlds.test.ts` comprueba cada mapa con cada robot con `twin` de este despliegue: que el archivo se llame como el mundo de adentro, que el robot quepa en la salida, dentro de una zona con nombre, y que desde ahí llegue a todas las demás zonas y puntos girando sobre sí mismo en cualquier parte del camino (sin empujar nada). Esa búsqueda no ve el terreno (un borde, una pendiente, un puente angosto), así que un mapa con terreno necesita su `routes/<mapa>.json`: `apps/local/test/routes.test.ts` maneja esa ruta con las mismas herramientas que llama Claude, en cuatro semillas y sin caerse, y comprueba que la parte difícil hecha mal de verdad falla.
