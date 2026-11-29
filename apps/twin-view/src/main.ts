@@ -745,6 +745,8 @@ function frame(now: number): void {
   if (model && s) {
     robotRoot.updateMatrixWorld();
     eyeCam.position.copy(tmpA.copy(model.eye.pos).applyMatrix4(robotRoot.matrixWorld));
+    // the body's up, so a roll across a slope tilts the eye's horizon as it tilts the body
+    eyeCam.up.set(0, 1, 0).applyQuaternion(robotRoot.quaternion);
     eyeCam.lookAt(tmpB.copy(model.eye.look).applyMatrix4(robotRoot.matrixWorld));
   }
   cams.update(s, model && s ? eyeCam : null);
