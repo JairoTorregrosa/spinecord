@@ -339,7 +339,10 @@ export function buildArena(w: WorldShape, tallest: number, maxAnisotropy = 8): A
     }
   };
   setBoxes(w.boxes);
-  const terrain = w.terrain && w.terrain.length > 0 ? buildTerrain(w.terrain) : null;
+  const terrain =
+    w.terrain && w.terrain.length > 0
+      ? buildTerrain(w.terrain, { map: floorTex, roughnessMap: roughTex, width: w.width, height: w.height })
+      : null;
   if (terrain) {
     group.add(terrain.group);
     owned.push(terrain);

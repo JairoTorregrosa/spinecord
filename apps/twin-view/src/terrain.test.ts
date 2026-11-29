@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { cornerHeights, ghostHeight, heightAt, pieceLabel, slopeDeg, terrainWords } from "./terrain";
+import {
+  cornerHeights,
+  ghostHeight,
+  heightAt,
+  matUv,
+  pieceLabel,
+  slopeDeg,
+  terrainWords,
+  topGeometry,
+} from "./terrain";
 import type { TerrainPiece } from "./messages";
 
 const ramp: TerrainPiece = {
@@ -52,4 +61,37 @@ test("the hand's ghost lies on the highest surface under the footprint, on the f
   // the axle off the edge, the nose over it: drawn at the top, not hidden under it
   expect(ghostHeight([top], body, 45, 50, 0)).toBe(21.7);
   expect(ghostHeight([], body, 75, 50, 0)).toBe(0);
+});
+
+test("a top carries the mat's print where it covers the mat, following a ramp's slope", () => {
+  const ramp: TerrainPiece = {
+    id: "ladera",
+    kind: "ramp",
+    x: 15,
+    y: 40,
+    w: 140,
+    h: 40,
+    low_cm: 0,
+    high_cm: 21.7,
+    rises: "north",
+  };
+  const mat = { width: 170, height: 130 };
+  const geo = topGeometry(ramp, mat, 21.7);
+  const pos = geo.getAttribute("position"),
+    uv = geo.getAttribute("uv"),
+    col = geo.getAttribute("color");
+  expect(pos.count).toBe(6);
+  for (let i = 0; i < pos.count; i++) {
+    // scene (x, height, -y): the print's u, v from where the vertex lies on the mat, its height the surface's
+    const x = pos.getX(i),
+      y = -pos.getZ(i);
+    const [u, v] = matUv(mat, x, y);
+    expect(uv.getX(i)).toBeCloseTo(u, 6);
+    expect(uv.getY(i)).toBeCloseTo(v, 6);
+    expect(pos.getY(i)).toBeCloseTo(heightAt([ramp], x, y), 5);
+    // tinted a little: a white mat stays light enough for its print to show
+    expect(Math.min(col.getX(i), col.getY(i), col.getZ(i))).toBeGreaterThan(0.6);
+  }
+  // the mat's north edge (y = 130) is the print's top row (v = 1), its west edge u = 0: as the floor's plane maps it
+  expect(matUv(mat, 0, 130)).toEqual([0, 1]);
 });

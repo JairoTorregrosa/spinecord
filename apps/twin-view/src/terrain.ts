@@ -136,8 +136,60 @@ export interface TerrainView {
   dispose(): void;
 }
 
-/** The terrain's meshes, edges and labels. */
-export function buildTerrain(pieces: readonly TerrainPiece[]): TerrainView {
+/**
+ * The mat's print (zones, lines, named points: arena.ts draws them on one canvas over `width` x `height` cm): the
+ * terrain's tops carry it where they cover the mat, so what is drawn matches what the colour sensor reads there.
+ */
+export interface MatPrint {
+  map: THREE.Texture;
+  roughnessMap?: THREE.Texture;
+  width: number;
+  height: number;
+}
+/** Where (x, y) on the mat lies in its print: u east, v north (a canvas texture's flipped rows). */
+export function matUv(print: { width: number; height: number }, x: number, y: number): [number, number] {
+  return [x / print.width, y / print.height];
+}
+/** How much of a surface's height tone tints the mat's print on a top: enough to read heights, not to hide colours. */
+const TOP_TINT = 0.35;
+
+/**
+ * A piece's top as two triangles (scene coordinates): with a print, u, v from where each corner lies on the mat
+ * (matUv) and a colour that tints the print a little by height; without one, the height tone alone. `top` is the
+ * height the tone is darkest at.
+ */
+export function topGeometry(
+  p: TerrainPiece,
+  print: { width: number; height: number } | null,
+  top: number,
+): THREE.BufferGeometry {
+  const [h00, h10, h11, h01] = cornerHeights(p);
+  const corners: [number, number, number][] = [
+    [p.x, p.y, h00],
+    [p.x + p.w, p.y, h10],
+    [p.x + p.w, p.y + p.h, h11],
+    [p.x, p.y + p.h, h01],
+  ];
+  const pos: number[] = [],
+    col: number[] = [],
+    uv: number[] = [];
+  for (const i of [0, 1, 2, 0, 2, 3]) {
+    const [x, y, z] = corners[i]!;
+    pos.push(x, z, -y);
+    const k = print ? new THREE.Color(1, 1, 1).lerp(tone(z, top), TOP_TINT) : tone(z, top);
+    col.push(k.r, k.g, k.b);
+    uv.push(...matUv(print ?? { width: 1, height: 1 }, x, y));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The terrain's meshes, edges and labels; the tops carry the mat's print when it is given. */
+export function buildTerrain(pieces: readonly TerrainPiece[], print: MatPrint | null = null): TerrainView {
   const group = new THREE.Group();
   group.name = "terrain";
   const owned: { dispose(): void }[] = [];
@@ -182,8 +234,25 @@ export function buildTerrain(pieces: readonly TerrainPiece[]): TerrainView {
         col.push(k.r, k.g, k.b);
       }
     };
-    // the top, then each side (a side of zero height is nothing); sides are shaded darker so edges read in 3D
-    quad(T[0]!, T[1]!, T[2]!, T[3]!, h00, h10, h11, h01);
+    // the top: the mat's print laid on it, following its slope, tinted a little by height
+    const tg = keep(topGeometry(p, print, top));
+    const topMesh = new THREE.Mesh(
+      tg,
+      keep(
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: print ? 1 : 0.85,
+          map: print?.map ?? null,
+          roughnessMap: print?.roughnessMap ?? null,
+          side: THREE.DoubleSide,
+        }),
+      ),
+    );
+    topMesh.castShadow = topMesh.receiveShadow = true;
+    topMesh.userData.terrain = p.id;
+    group.add(topMesh);
+    solids.push(topMesh);
+    // each side (a side of zero height is nothing); shaded darker so edges read in 3D
     quad(B[0]!, B[1]!, T[1]!, T[0]!, 0, 0, h10, h00, 0.62); // south
     quad(B[1]!, B[2]!, T[2]!, T[1]!, 0, 0, h11, h10, 0.72); // east
     quad(B[2]!, B[3]!, T[3]!, T[2]!, 0, 0, h01, h11, 0.62); // north
