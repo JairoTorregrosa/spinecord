@@ -1326,7 +1326,7 @@ export class World {
   private freeId(): string {
     let id: string;
     do id = `box${++this.lastBoxN}`;
-    while (this.obstacle(id));
+    while (this.obstacle(id) || this.terrain?.pieces.some((t) => t.id === id));
     return id;
   }
   /** Replaces the list (never changed in place: clones keep theirs) and counts the change. */

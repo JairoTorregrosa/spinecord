@@ -364,6 +364,12 @@ describe("a world with terrain", () => {
     expect(world(0.001, corner).coneEcho().d).toBeLessThan(50);
   });
 
+  test("a box added without an id never takes a piece of terrain's", () => {
+    const w = terrainWorld([{ ...TOP_JSON, id: "box1", x: 150, w: 40 }]);
+    expect(w.addObstacle({ x: 50, y: 10, w: 5, h: 5 })).toBe("box2");
+    expect(() => w.clone()).not.toThrow();
+  });
+
   test("cost: a physics step on terrain stays far below its 20 ms", () => {
     const w = terrainWorld([
       RAMP_JSON,
