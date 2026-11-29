@@ -92,6 +92,30 @@ describe("SimBrick on a slope", () => {
     expect(Math.abs(Math.tan(r.world.rest!.pitch))).toBeLessThanOrEqual(0.5 + 1e-6);
   });
 
+  test("a fallen body holds its tracks even where its tread would slip at a wall: the encoders stay", async () => {
+    // 1 kg with grip 0.5 grips less than its motors push, so against a wall it slips; fallen, nothing turns
+    const cfg = parseWorld({
+      schema: "spinecord/world@1",
+      name: "edge",
+      arena: { width_cm: 200, height_cm: 100 },
+      start: { x: 60, y: 50, heading_deg: 0 },
+      terrain: [{ id: "arriba", kind: "platform", x: 0, y: 0, w: 100, h: 100, height_cm: 10 }],
+      extensions: { ev3: { motors: { B: "large", C: "large" } } },
+    });
+    const r = rig(new World({ ...cfg, noise: { ...NO_NOISE } }, 1), { ...DRIVETRAIN, mass_g: 1000, grip: 0.5 });
+    await r.call(E.outputTimeSpeed(BC, 40, 0, 3000, 0, true));
+    r.run(3000);
+    expect(r.world.fallen).not.toBeNull();
+    const tacho = () => r.brick.peek().motors.find((m) => m.port === "B")!;
+    const before = tacho().tacho_deg;
+    await r.call(E.outputTimeSpeed(BC, 40, 0, 1000, 0, true));
+    r.run(500);
+    expect(tacho().tacho_deg).toBe(before);
+    expect(tacho().blocked).toBe(true);
+    const kinds = r.world.eventsSince(0).events.map((e) => e.kind);
+    expect(kinds).not.toContain("slip_began");
+  });
+
   test("the climb the brick hands the world is its wheel's radius", () => {
     expect(slope(10).world.drive!.climb_cm).toBe(DRIVETRAIN.wheel_diameter_cm / 2);
     // on a flat world the drive carries nothing of terrain

@@ -655,9 +655,9 @@ export class SimBrick implements Transport, WorldHost {
       ? this.world.stepWheels(want[li]! * cmPerDeg, want[ri]! * cmPerDeg, h)
       : (this.world.wait(h), false);
     // A tread that grips less than its motors push slips at a wall: the wheels keep turning, the body stays. On a
-    // slope steeper than its grip holds, a tread spins whatever it grips with.
+    // slope steeper than its grip holds, a tread spins whatever it grips with. A body that fell holds its tracks.
     const steep = blocked && this.world.last_block?.by === "steep";
-    const slipping = blocked && (this.slips || steep);
+    const slipping = blocked && this.world.last_block?.by !== "fallen" && (this.slips || steep);
     const r = dt ? dt.wheel_diameter_cm / 2 : 0;
     this.loadNcm =
       ((steep ? this.world.tractionN() : slipping ? this.tractionN! : blocked ? 0 : this.world.last_push_n) / 2) * r;

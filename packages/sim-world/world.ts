@@ -253,6 +253,13 @@ export const NO_NOISE: NoiseConfig = {
 /** Physics step (ms of simulated time). */
 export const DT_MS = 20;
 /** The slice of DT_MS of world time `t_ms` lies in (a hair before a boundary counts as past it: float sums of steps). */
+/**
+ * How many cm a beam's lower edge comes down per cm ahead, for a beam of half-angle `vHalfRad` whose centre rises `k`
+ * cm per cm (tan of its elevation; 0 level). Negative when it rises: the body pitched up past the half-angle.
+ */
+export function lowerEdgeFall(k: number, vHalfRad: number): number {
+  return k === 0 ? Math.tan(vHalfRad) : -Math.tan(Math.atan(k) - vHalfRad);
+}
 export function slopeSlice(t_ms: number): number {
   return Math.floor(t_ms / DT_MS + 1e-9);
 }
@@ -1810,8 +1817,10 @@ export class World {
     // tan of the ray's elevation: the pitch along its bearing, the roll (left up) across it; 0 on a flat floor
     const k = o.tan_pitch * Math.cos(o.yaw + offset_rad) + o.tan_roll * Math.sin(o.yaw + offset_rad);
     const camera = vHalfRad >= Math.PI / 2;
-    // how many cm the beam's lower edge comes down per cm ahead (0 or less: it never comes down)
-    const drop = camera ? Infinity : k === 0 ? Math.tan(vHalfRad) : Math.max(0, -Math.tan(Math.atan(k) - vHalfRad));
+    // how many cm the beam's lower edge comes down per cm ahead (negative: it rises, the body pitched up past the
+    // beam's half-angle); the terrain takes only a descent
+    const fall = camera ? Infinity : lowerEdgeFall(k, vHalfRad),
+      drop = Math.max(0, fall);
     const dx = Math.cos(o.th + offset_rad),
       dy = Math.sin(o.th + offset_rad);
     const { width, height, boxes } = this.cfg;
@@ -1873,7 +1882,7 @@ export class World {
         // a box lower than the beam: seen only once the beam's lower edge comes down to its top, and then where the
         // beam meets its top edge, slanted down (the slant counts against the echo as a sideways one does)
         const below = z - b.height_cm;
-        if (below <= t0 * drop) take(Math.hypot(t0, below), c0 * Math.cos(Math.atan2(below, t0)), b.height_cm, r);
+        if (below <= t0 * fall) take(Math.hypot(t0, below), c0 * Math.cos(Math.atan2(below, t0)), b.height_cm, r);
       }
     }
     // the terrain: a piece's side, its top, the floor once the beam points down
@@ -2025,7 +2034,7 @@ export class World {
   /** The nearest box corner that echoes whatever the angle (ULTRASONIC_EDGE_MAX_CM): inside the cone and in plain view. */
   private cornerEcho(p: Pose): { d: number; off: number } {
     const { width, height, boxes } = this.cfg;
-    const { x: ox, y: oy, z, th } = this.sensorAt(p);
+    const { x: ox, y: oy, z, th, yaw, tan_pitch, tan_roll } = this.sensorAt(p);
     const half = (CONE_HALF_DEG * Math.PI) / 180;
     let best = Infinity,
       bestOff = NaN;
@@ -2048,7 +2057,12 @@ export class World {
       y <= 0 ||
       y >= height ||
       boxes.some((b) => b !== skip && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
-    const spread = Math.tan(half);
+    // a box's corner under the beam: below where the beam's lower edge is when it gets there (tilted with the body)
+    const under = (x: number, y: number, top: number): boolean => {
+      const off = Math.atan2(y - oy, x - ox) - th;
+      const k = tan_pitch * Math.cos(yaw + off) + tan_roll * Math.sin(yaw + off);
+      return z - top > Math.hypot(x - ox, y - oy) * lowerEdgeFall(k, half);
+    };
     for (const b of boxes)
       for (const [x, y] of [
         [b.x, b.y],
@@ -2057,7 +2071,7 @@ export class World {
         [b.x + b.w, b.y + b.h],
       ] as Vec[])
         // a corner on a wall or in another box is no edge: the surfaces meet there flush or hollow
-        if (!inside(x, y, b) && !(b.height_cm !== undefined && z - b.height_cm > Math.hypot(x - ox, y - oy) * spread))
+        if (!inside(x, y, b) && !(b.height_cm !== undefined && under(x, y, b.height_cm)))
           look(x, y, ULTRASONIC_EDGE_MAX_CM);
     // the room's corners: two walls square to each other send sound back the way it came (a corner reflector)
     for (const [x, y] of [
