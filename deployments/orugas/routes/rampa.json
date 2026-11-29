@@ -1,0 +1,33 @@
+{
+  "robot": "orugas",
+  "ends_at": "meta",
+  "route": [
+    {
+      "go_to": [120, 60]
+    },
+    {
+      "go_to": [217, 60]
+    }
+  ],
+  "hard_part": {
+    "says": "De lado, fuera de la plataforma, se cae.",
+    "steps": [
+      {
+        "go_to": [120, 60]
+      },
+      {
+        "face": 90
+      },
+      {
+        "drive": 40
+      }
+    ],
+    "reason": "stalled",
+    "expect": [
+      {
+        "channel": "fallen",
+        "matches": "^fell from plataforma: dropped 12 cm"
+      }
+    ]
+  }
+}

@@ -103,3 +103,16 @@ test("a package importing an app fails", () => {
   expect(r.code).toBe(1);
   expect(r.text).toContain(`packages/runtime/c.ts:1: packages/runtime must not import an app (${APP_PATH})`);
 });
+
+test("code naming a deployment's map in a string fails; a test that loads it does not", () => {
+  const MAP = ["cue", "va"].join("");
+  const files = { ...TREE, [`deployments/d/worlds/${MAP}.json`]: "{}\n" };
+  const named = check({ ...files, "apps/local/src/maps.ts": `export const MAPS = ["${MAP}"];\n` });
+  expect(named.code).toBe(1);
+  expect(named.text).toContain(`apps/local/src/maps.ts:1: names the map "${MAP}"`);
+  const file = check({ ...files, "packages/runtime/b.ts": `export const f = "${MAP}.json";\n` });
+  expect(file.code).toBe(1);
+  // a word that is also a map's name, outside a string, and a test that loads the map, pass
+  expect(check({ ...files, "apps/local/src/a.ts": `// la ${MAP} del fondo\n` }).code).toBe(0);
+  expect(check({ ...files, "apps/local/test/a.test.ts": `const w = "${MAP}.json";\n` }).code).toBe(0);
+});

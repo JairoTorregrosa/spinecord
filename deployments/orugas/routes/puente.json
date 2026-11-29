@@ -1,0 +1,38 @@
+{
+  "robot": "orugas",
+  "ends_at": "meta",
+  "route": [
+    {
+      "go_to": [112, 60]
+    },
+    {
+      "go_to": [150, 60]
+    },
+    {
+      "go_to": [205, 60]
+    },
+    {
+      "go_to": [285, 60]
+    }
+  ],
+  "hard_part": {
+    "says": "Con el rumbo torcido se cae del puente angosto.",
+    "steps": [
+      {
+        "go_to": [130, 60]
+      },
+      {
+        "face": 25
+      },
+      {
+        "drive": 40
+      }
+    ],
+    "expect": [
+      {
+        "channel": "fallen",
+        "matches": "^fell from puente"
+      }
+    ]
+  }
+}

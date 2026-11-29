@@ -142,6 +142,15 @@ for (const d of deployments)
             const spin = Math.hypot(Math.max(b.front_cm, b.back_cm), b.half_width_cm);
             const { free, seen } = reachable(cfg, spin);
             expect(free(cfg.start.x, cfg.start.y), "the robot can turn on the spot at the start").toBe(true);
+            if (cfg.terrain) {
+              // The search below sees the floor plan only: on terrain it is a necessary condition, not a proof (an
+              // edge too high, a slope too steep or a fall are not walls to it, and a bridge narrower than a spin is
+              // a wall to it). A terrain world is proven by driving it: routes.test.ts drives the route in the
+              // deployment's routes/<world>.json.
+              expect(existsSync(join(DEPLOYMENTS, d.name, "routes", basename(file))), `${cfg.name} has a route`).toBe(
+                true,
+              );
+            }
             const unreached = [
               ...cfg.zones
                 .filter((z) => z.label && !base.includes(z))
