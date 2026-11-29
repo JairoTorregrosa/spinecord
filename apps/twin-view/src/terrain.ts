@@ -56,6 +56,29 @@ export function pieceLabel(p: TerrainPiece): string {
   if (p.kind === "platform") return `${pieceName(p.id)} · ${cm(p.high_cm)}`;
   return `${pieceName(p.id)} · ${cm(p.low_cm)} → ${cm(p.high_cm)} · ${Math.round(slopeDeg(p))}°`;
 }
+/**
+ * How high the hand's ghost lies with the axle at (x, y) heading `th` (rad): the highest surface under the footprint's
+ * corners and its axle (cm), so it shows on a platform or a ramp instead of under it; 0 on a flat floor.
+ */
+export function ghostHeight(
+  pieces: readonly TerrainPiece[],
+  body: { front_cm: number; back_cm: number; half_width_cm: number },
+  x: number,
+  y: number,
+  th: number,
+): number {
+  const c = Math.cos(th),
+    s = Math.sin(th);
+  let z = heightAt(pieces, x, y);
+  for (const [u, v] of [
+    [body.front_cm, body.half_width_cm],
+    [body.front_cm, -body.half_width_cm],
+    [-body.back_cm, -body.half_width_cm],
+    [-body.back_cm, body.half_width_cm],
+  ] as const)
+    z = Math.max(z, heightAt(pieces, x + u * c - v * s, y + u * s + v * c));
+  return z;
+}
 /** A piece's id as a person reads it: "orilla_b" is "orilla b". */
 export function pieceName(id: string): string {
   return id.replace(/[_-]+/g, " ").trim();

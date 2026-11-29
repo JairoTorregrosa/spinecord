@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cornerHeights, heightAt, pieceLabel, slopeDeg, terrainWords } from "./terrain";
+import { cornerHeights, ghostHeight, heightAt, pieceLabel, slopeDeg, terrainWords } from "./terrain";
 import type { TerrainPiece } from "./messages";
 
 const ramp: TerrainPiece = {
@@ -42,4 +42,14 @@ test("the chip and the labels name a piece and a height as a person reads them",
   expect(pieceLabel({ id: "orilla_b", kind: "platform", x: 0, y: 0, w: 30, h: 60, low_cm: 12, high_cm: 12 })).toBe(
     "orilla b · 12 cm",
   );
+});
+
+test("the hand's ghost lies on the highest surface under the footprint, on the floor off the terrain", () => {
+  const top: TerrainPiece = { id: "cima", kind: "platform", x: 50, y: 0, w: 50, h: 100, low_cm: 21.7, high_cm: 21.7 };
+  const body = { front_cm: 8.5, back_cm: 13.5, half_width_cm: 9 };
+  expect(ghostHeight([top], body, 75, 50, 0)).toBe(21.7);
+  expect(ghostHeight([top], body, 20, 50, 0)).toBe(0);
+  // the axle off the edge, the nose over it: drawn at the top, not hidden under it
+  expect(ghostHeight([top], body, 45, 50, 0)).toBe(21.7);
+  expect(ghostHeight([], body, 75, 50, 0)).toBe(0);
 });

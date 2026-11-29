@@ -9,7 +9,8 @@ import type { WorldShape } from "./messages";
 
 export type Cam = "free" | "follow" | "eye" | "top";
 export const CAMS: readonly Cam[] = ["free", "follow", "eye", "top"];
-type Pose = { x: number; y: number; th: number };
+/** The robot's shown pose; `z` how high it rides (cm, on terrain; 0 or absent on the floor). */
+type Pose = { x: number; y: number; th: number; z?: number };
 /** A rectangle of the canvas, in CSS pixels from its top-left corner. */
 export interface Area {
   left: number;
@@ -48,10 +49,10 @@ export function fitDistance(radius: number, fovDeg: number, W: number, H: number
   return (radius * margin) / Math.sin(half);
 }
 
-/** The centre of the robot's bounding box (scene units) and the radius of the sphere around it. */
+/** The centre of the robot's bounding box (scene units), raised as high as it rides, and the radius of the sphere around it. */
 export function robotSphere(p: Pose, e: Extent): { x: number; y: number; z: number; r: number } {
   const ahead = (e.front_cm - e.back_cm) / 2;
-  const s = toScene(p.x + Math.cos(p.th) * ahead, p.y + Math.sin(p.th) * ahead, e.height_cm / 2);
+  const s = toScene(p.x + Math.cos(p.th) * ahead, p.y + Math.sin(p.th) * ahead, (p.z ?? 0) + e.height_cm / 2);
   return { x: s.x, y: s.y, z: s.z, r: Math.hypot(e.front_cm + e.back_cm, 2 * e.half_width_cm, e.height_cm) / 2 };
 }
 

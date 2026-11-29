@@ -23,7 +23,7 @@ const REVERSE = new THREE.Color(0xb04dff);
 export const TRAIL_MAX = 6000;
 
 const vertexShader = /* glsl */ `
-attribute vec2 nrm;
+attribute vec3 nrm;
 attribute vec4 aux;
 uniform float uHalf;
 uniform float uMinPx;
@@ -39,7 +39,7 @@ void main() {
   // cm per pixel at this point: the band never gets thinner than uMinPx on screen
   float perPx = 2.0 * clip.w / (projectionMatrix[1][1] * uViewH);
   float hw = max(uHalf, uMinPx * perPx);
-  vec3 p = position + vec3(nrm.x, 0.0, nrm.y) * aux.x * hw;
+  vec3 p = position + nrm * aux.x * hw;
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -94,7 +94,7 @@ export class TrailView {
   constructor(layer: number) {
     const p = this.path;
     const pos = new THREE.BufferAttribute(p.pos, 3),
-      nrm = new THREE.BufferAttribute(p.nrm, 2),
+      nrm = new THREE.BufferAttribute(p.nrm, 3),
       aux = new THREE.BufferAttribute(p.aux, AUX);
     this.attrs = [pos, nrm, aux];
     for (const a of this.attrs) a.setUsage(THREE.DynamicDrawUsage);
