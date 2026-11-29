@@ -80,5 +80,12 @@ describe("framing the robot in the part of the canvas no panel covers", () => {
     expect(s.x).toBeCloseTo(54); // 4 cm ahead of the axle
     expect(s.y).toBeCloseTo(15); // half its height
     expect(s.r).toBeCloseTo(Math.hypot(20, 14, 30) / 2);
+    // on a platform 21.7 cm up the framing aims as much higher
+    const up = robotSphere(
+      { x: 50, y: 50, th: 0, z: 21.7 },
+      { front_cm: 14, back_cm: 6, half_width_cm: 7, height_cm: 30 },
+    );
+    expect(up.y).toBeCloseTo(15 + 21.7);
+    expect(up.r).toBeCloseTo(s.r);
   });
 });

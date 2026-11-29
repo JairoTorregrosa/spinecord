@@ -65,9 +65,26 @@ describe("which poses become points", () => {
     p.add(3, 4, 0); // heading +x: left is +y, scene -z
     expect([...p.pos.subarray(0, 6)]).toEqual([3, 0.15, -4, 3, 0.15, -4].map((v) => Math.fround(v)));
     expect(p.nrm[0]).toBeCloseTo(0);
-    expect(p.nrm[1]).toBeCloseTo(-1);
+    expect(p.nrm[1]).toBe(0); // flat: no rise to the left
+    expect(p.nrm[2]).toBeCloseTo(-1);
     expect(p.aux[0]).toBe(1);
     expect(p.aux[AUX]).toBe(-1);
+  });
+
+  test("on a cross slope each edge of the band lies on the surface, not at the centre's height", () => {
+    const p = new TrailPath(100, 0.15, 1.4);
+    p.ground = (_x, y) => 0.25 * y; // rises north
+    p.add(10, 20, 0); // heading east: the left edge is uphill
+    const at = (side: number) => {
+      // the shader's edge: position + nrm * side * half width
+      const hw = 1.4;
+      return [p.pos[0]! + p.nrm[0]! * side * hw, p.pos[1]! + p.nrm[1]! * side * hw, p.pos[2]! + p.nrm[2]! * side * hw];
+    };
+    for (const side of [1, -1]) {
+      const [x, h, z] = at(side);
+      expect(h).toBeCloseTo(0.15 + 0.25 * -z!, 5);
+      expect(x).toBeCloseTo(10, 5);
+    }
   });
 });
 

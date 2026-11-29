@@ -13,6 +13,7 @@ import { toScene, type Arena } from "./arena";
 import type { Cameras } from "./camera";
 import { boxOnRobot, fit, type Fit } from "./fit";
 import * as hud from "./hud";
+import { ghostHeight } from "./terrain";
 import type { Link, Reply } from "./link";
 import type { Box, RobotMeta } from "./messages";
 
@@ -265,7 +266,10 @@ export class Hand {
   /** The floor point under the pointer (cm), kept inside the arena when `clamp`. */
   private floorAt(e: PointerEvent, clamp = true): { x: number; y: number } | null {
     this.aim(e);
-    const p = this.ray.ray.intersectPlane(this.floor, new THREE.Vector3());
+    // the top of a ramp or a platform under the pointer, else the floor
+    const p =
+      this.ray.intersectObjects(this.c.arena()?.terrain ?? [], false)[0]?.point ??
+      this.ray.ray.intersectPlane(this.floor, new THREE.Vector3());
     const f = this.c.focus();
     if (!p || !f) return null;
     const { width, height } = f.world;
@@ -599,10 +603,16 @@ export class Hand {
       this.ghostMat.color.setHex(colour);
       this.ghostFillMat.color.setHex(colour);
       this.ghostRobot.visible = true;
-      this.ghostRobot.position.copy(toScene(d.x, d.y));
+      // on terrain, at the top of what it would be set on: drawn at floor level it would hide under a platform
+      const z = ghostHeight(f.world.terrain ?? [], f.world.body, d.x, d.y, d.th);
+      this.ghostRobot.position.copy(toScene(d.x, d.y, z));
       this.ghostRobot.rotation.y = d.th;
       const where = `x ${fmt(d.x)} · y ${fmt(d.y)} cm · θ ${Math.round(heading(d.th / DEG))}°`;
-      return this.label(why === "free" ? where : `${where}\n${FIT_WORDS[why]}`, toScene(d.x, d.y, 2), why !== "free");
+      return this.label(
+        why === "free" ? where : `${where}\n${FIT_WORDS[why]}`,
+        toScene(d.x, d.y, z + 2),
+        why !== "free",
+      );
     }
     if (d?.kind === "box" || d?.kind === "move") {
       const b = d.kind === "box" ? this.boxRect(d, f) : d.box;

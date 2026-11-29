@@ -150,7 +150,10 @@ export class TrailPath {
   readonly max: number;
   /** Per vertex, three.js scene coordinates of the point's centre (x, height, -y); both edges share it. */
   readonly pos: Float32Array;
-  /** Per vertex, the floor's unit vector to the robot's left, scene x and z. */
+  /**
+   * Per vertex, the floor's unit vector to the robot's left (scene x and z) and the ground's rise along it (scene y,
+   * cm per cm: on a cross slope the band's edges follow the surface; 0 on flat ground).
+   */
   readonly nrm: Float32Array;
   /** Per vertex: side, distance driven (cm, chevrons), kind, progress (cm, fading; a pivot counts its sweep). */
   readonly aux: Float32Array;
@@ -165,6 +168,8 @@ export class TrailPath {
   private lth = 0;
   private dist = 0;
   private prog = 0;
+  /** The surface height (cm) under (x, y) on terrain, so the band lies on a ramp or a platform; null: a flat floor. */
+  ground: ((x: number, y: number) => number) | null = null;
   /** Points changed since `takeDirty`, [lo, hi); the whole buffer after a compaction. */
   private dlo = Infinity;
   private dhi = -Infinity;
@@ -178,7 +183,7 @@ export class TrailPath {
     if (max < 4 || 2 * max > 65536) throw new Error(`a trail holds 4 to 32768 points, not ${max}`);
     this.max = max;
     this.pos = new Float32Array(2 * max * 3);
-    this.nrm = new Float32Array(2 * max * 2);
+    this.nrm = new Float32Array(2 * max * 3);
     this.aux = new Float32Array(2 * max * AUX);
     this.index = new Uint16Array(max * 6);
     this.starts = new Uint8Array(max);
@@ -267,13 +272,20 @@ export class TrailPath {
     // left of the heading: (-sin, cos) on the floor, (-sin, -cos) in the scene (z = -y)
     const nx = -Math.sin(th),
       nz = -Math.cos(th);
+    const g = this.ground,
+      z = g?.(x, y) ?? 0;
+    // the ground's rise to the left, across the band's width: an edge's height follows a cross slope
+    const rise = g
+      ? (g(x + nx * this.half, y - nz * this.half) - g(x - nx * this.half, y + nz * this.half)) / (2 * this.half)
+      : 0;
     for (let e = 0; e < 2; e++) {
       const v = 2 * k + e;
       this.pos[3 * v] = x;
-      this.pos[3 * v + 1] = this.height;
+      this.pos[3 * v + 1] = this.height + z;
       this.pos[3 * v + 2] = -y;
-      this.nrm[2 * v] = nx;
-      this.nrm[2 * v + 1] = nz;
+      this.nrm[3 * v] = nx;
+      this.nrm[3 * v + 1] = rise;
+      this.nrm[3 * v + 2] = nz;
       this.aux[AUX * v] = e === 0 ? 1 : -1;
       this.aux[AUX * v + 1] = this.dist;
       this.aux[AUX * v + 2] = kind;
@@ -309,7 +321,7 @@ export class TrailPath {
     const keep = this.max >> 1,
       drop = this.n - keep;
     this.pos.copyWithin(0, 2 * drop * 3, 2 * this.n * 3);
-    this.nrm.copyWithin(0, 2 * drop * 2, 2 * this.n * 2);
+    this.nrm.copyWithin(0, 2 * drop * 3, 2 * this.n * 3);
     this.aux.copyWithin(0, 2 * drop * AUX, 2 * this.n * AUX);
     this.starts.copyWithin(0, drop, this.n);
     this.n = keep;
