@@ -399,7 +399,7 @@ export function randomStart(world: World, spec: TrainingSpec, rng: Rng): Pose {
       if (away && Math.hypot(away.p.x - p.x, away.p.y - p.y) < away.cm) continue;
       if (!canSpin(world, p)) continue;
     }
-    if (!world.collides(p)) return p;
+    if (!world.collides(p) && !world.placeProblem(p)) return p;
   }
   throw new Error(`training spec "${spec.name}": found no free start pose (${st.kind}) in world "${c.name}"`);
 }
