@@ -241,7 +241,7 @@ export class Terrain {
    * Where a ray from (ox, oy, oz), along the horizontal unit (dx, dy) and climbing `k` cm per cm (tan of its
    * elevation), first meets the terrain within `maxT` cm of horizontal travel: a piece's side (an edge it meets
    * square or slanted), a piece's top or the floor. `drop` (how many cm the beam's lower edge comes down per cm
-   * ahead; Infinity for a camera, which sees every side) lets the beam find an edge the central ray passes over,
+   * ahead, negative when it rises; Infinity for a camera, which sees every side) lets the beam find an edge the central ray passes over,
    * as it finds a low box (world.ts rayHit). Returns how far (cm: horizontal travel to a side or a surface; to the
    * top of an edge the lower edge of the beam finds, the straight line to it, as for a box), the cosine of the
    * angle to the surface's normal, and the height the edge's top stands at (Infinity for a surface).

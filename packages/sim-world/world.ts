@@ -1818,9 +1818,8 @@ export class World {
     const k = o.tan_pitch * Math.cos(o.yaw + offset_rad) + o.tan_roll * Math.sin(o.yaw + offset_rad);
     const camera = vHalfRad >= Math.PI / 2;
     // how many cm the beam's lower edge comes down per cm ahead (negative: it rises, the body pitched up past the
-    // beam's half-angle); the terrain takes only a descent
-    const fall = camera ? Infinity : lowerEdgeFall(k, vHalfRad),
-      drop = Math.max(0, fall);
+    // beam's half-angle)
+    const fall = camera ? Infinity : lowerEdgeFall(k, vHalfRad);
     const dx = Math.cos(o.th + offset_rad),
       dy = Math.sin(o.th + offset_rad);
     const { width, height, boxes } = this.cfg;
@@ -1886,7 +1885,7 @@ export class World {
       }
     }
     // the terrain: a piece's side, its top, the floor once the beam points down
-    const t = this.terrain?.ray(ox, oy, z, dx, dy, k, drop, best);
+    const t = this.terrain?.ray(ox, oy, z, dx, dy, k, fall, best);
     if (t) take(t.d, t.cos, t.top_cm, 1);
     return { d: best, cos, top_cm: top, ir };
   }

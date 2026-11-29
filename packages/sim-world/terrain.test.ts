@@ -362,6 +362,22 @@ describe("a world with terrain", () => {
     expect(world(14.56, corner).coneEcho().d).toBeGreaterThan(140);
     // nearly level, the same box echoes
     expect(world(0.001, corner).coneEcho().d).toBeLessThan(50);
+    // the same raised beam passes over a 20 cm platform's edge too
+    const terrainAhead = (rise: number) => {
+      const cfg = parseWorld({
+        schema: "spinecord/world@1",
+        name: "c",
+        arena: { width_cm: 200, height_cm: 100 },
+        start: { x: 45, y: 50, heading_deg: 0 },
+        terrain: [
+          { id: "r", kind: "ramp", x: 20, y: 0, w: 40, h: 100, rises: "east", low_cm: 0, high_cm: rise },
+          { id: "p", kind: "platform", x: 120, y: 0, w: 40, h: 100, height_cm: 20 },
+        ],
+      });
+      return new World({ ...cfg, noise: { ...NO_NOISE } }, 1);
+    };
+    expect(terrainAhead(14.56).coneEcho().d).toBeGreaterThan(90);
+    expect(terrainAhead(0.001).coneEcho().d).toBeLessThan(90);
   });
 
   test("a box added without an id never takes a piece of terrain's", () => {
