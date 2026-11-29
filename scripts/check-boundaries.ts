@@ -33,7 +33,7 @@ const MAPS = existsSync(DEPLOYMENTS)
   : [];
 const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const MAP_LITERAL = MAPS.length
-  ? new RegExp(`["'\`](${[...new Set(MAPS)].map(escape).join("|")})(\\.json)?["'\`]`)
+  ? new RegExp(`["'\`/](${[...new Set(MAPS)].map(escape).join("|")})(\\.json)?["'\`]`)
   : null;
 const isTest = (rel: string) => /\.test\.tsx?$/.test(rel) || /(^|\/)test\//.test(rel);
 const KINDS = ["packages", "apps"] as const;
