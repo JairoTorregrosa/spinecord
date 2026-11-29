@@ -252,7 +252,6 @@ export const NO_NOISE: NoiseConfig = {
 
 /** Physics step (ms of simulated time). */
 export const DT_MS = 20;
-/** The slice of DT_MS of world time `t_ms` lies in (a hair before a boundary counts as past it: float sums of steps). */
 /**
  * How many cm a beam's lower edge comes down per cm ahead, for a beam of half-angle `vHalfRad` whose centre rises `k`
  * cm per cm (tan of its elevation; 0 level). Negative when it rises: the body pitched up past the half-angle.
@@ -260,6 +259,7 @@ export const DT_MS = 20;
 export function lowerEdgeFall(k: number, vHalfRad: number): number {
   return k === 0 ? Math.tan(vHalfRad) : -Math.tan(Math.atan(k) - vHalfRad);
 }
+/** The slice of DT_MS of world time `t_ms` lies in (a hair before a boundary counts as past it: float sums of steps). */
 export function slopeSlice(t_ms: number): number {
   return Math.floor(t_ms / DT_MS + 1e-9);
 }
