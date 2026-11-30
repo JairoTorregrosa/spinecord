@@ -1,6 +1,9 @@
 // A view of the page chosen by its address, read once at load, so a link (or a screenshot tool) opens the scene
-// from a given angle:  ?cam=free|follow|robot|top&az=<deg>&el=<deg>&dist=<cm>&hud=0&stats=1
-//   cam    the camera mode (robot: the robot's own camera; top: straight down, north up)
+// from a given angle:  ?robot=<id>&cam=free|follow|robot|top&az=<deg>&el=<deg>&dist=<cm>&hud=0&stats=1
+//   robot  the twin shown when the page opens (absent, or not one of the view's: the first), so several pages,
+//          framed side by side, can each show one
+//   cam    the camera mode (robot: the robot's own camera; top: straight down, north up); a page that frames
+//          this one changes it later with postMessage({cam}), in the same words (or eye, for robot)
 //   az     around the robot, from behind it: 0 behind, 90 its left side, 180 in front, 270 its right side
 //   el     degrees above the floor; dist: cm from the robot to the camera
 //   hud=0  hides the panels, so only the scene shows; stats=1 shows draw calls, triangles and frame time
@@ -10,6 +13,8 @@ import type * as THREE from "three";
 const DEG = Math.PI / 180;
 
 export interface DeepLink {
+  /** The twin to show first, or null for the first the view sends. */
+  robot: string | null;
   cam: "free" | "follow" | "eye" | "top" | null;
   az: number | null;
   el: number | null;
@@ -28,13 +33,27 @@ const num = (q: URLSearchParams, k: string): number | null => {
   return n;
 };
 
+const CAM_NAMES: Record<string, NonNullable<DeepLink["cam"]>> = {
+  free: "free",
+  follow: "follow",
+  robot: "eye",
+  top: "top",
+};
+
+/** The camera mode a link or a framing page names (free, follow, robot or top; eye too), else null. */
+export function camNamed(v: unknown): DeepLink["cam"] {
+  if (v === "eye") return "eye";
+  return typeof v === "string" && Object.hasOwn(CAM_NAMES, v) ? CAM_NAMES[v]! : null;
+}
+
 export function readDeepLink(search: string): DeepLink {
   const q = new URLSearchParams(search);
   const c = q.get("cam");
-  const cams: Record<string, DeepLink["cam"]> = { free: "free", follow: "follow", robot: "eye", top: "top" };
-  if (c !== null && !(c in cams)) throw new Error(`the page address has cam=${c}: free, follow, robot or top`);
+  if (c !== null && !Object.hasOwn(CAM_NAMES, c))
+    throw new Error(`the page address has cam=${c}: free, follow, robot or top`);
   return {
-    cam: c === null ? null : cams[c]!,
+    robot: q.get("robot") || null,
+    cam: c === null ? null : CAM_NAMES[c]!,
     az: num(q, "az"),
     el: num(q, "el"),
     dist: num(q, "dist"),
@@ -66,6 +85,11 @@ export function placeCamera(camera: THREE.PerspectiveCamera, target: THREE.Vecto
 export function applyLink(setCam: (m: NonNullable<DeepLink["cam"]>) => void): void {
   if (link.cam) setCam(link.cam);
   if (!link.hud) document.body.classList.add("no-hud");
+  // a page that frames this one (a race showing several twins at once) directs the shots
+  window.addEventListener("message", (e) => {
+    const cam = camNamed((e.data as { cam?: unknown } | null)?.cam);
+    if (cam) setCam(cam);
+  });
 }
 
 let statsEl: HTMLElement | null = null;

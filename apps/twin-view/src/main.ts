@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { buildArena, toScene, type Arena } from "./arena";
 import { heightAt } from "./terrain";
-import { applyLink, frameStats, placeCamera } from "./deeplink";
+import { applyLink, frameStats, link as deepLink, placeCamera } from "./deeplink";
 import { Sound } from "./audio";
 import { Cameras, CAMS, type Cam } from "./camera";
 import { ChatPanel } from "./chat";
@@ -204,7 +204,12 @@ function receive(m: ServerMessage): void {
       const sel = $<HTMLSelectElement>("robot");
       sel.replaceChildren(...robots.map((r) => new Option(r.name ? `${r.name} · ${r.id}` : r.id, r.id)));
       sel.hidden = robots.length < 2;
-      const keepId = focus && robots.some((r) => r.id === focus!.id) ? focus.id : robots[0]?.id;
+      const keepId =
+        focus && robots.some((r) => r.id === focus!.id)
+          ? focus.id
+          : robots.some((r) => r.id === deepLink.robot)
+            ? deepLink.robot!
+            : robots[0]?.id;
       sel.value = keepId ?? "";
       hud.callsReset();
       for (const c of m.calls) hud.call(c);

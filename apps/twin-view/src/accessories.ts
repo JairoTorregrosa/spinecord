@@ -84,19 +84,52 @@ export function buildAccessories(kit: Kit, meta: RobotMeta, look: Look, m: Brick
       const key = blink ? 1 : busy ? 2 : 3;
       if (key === faceKey) return;
       faceKey = key;
-      // two big eyes, wide apart, so the face reads from across the room
       ctx.fillStyle = "#0a0f16";
       ctx.fillRect(0, 0, cw, ch);
-      ctx.fillStyle = busy ? "#7ee0ff" : "#c9f1ff";
       const s = Math.min(cw, ch) / 250;
-      for (const x of [cw / 2 - 80 * s, cw / 2 + 80 * s]) {
-        ctx.beginPath();
-        if (blink) ctx.roundRect(x - 36 * s, ch / 2 - 6 * s, 72 * s, 12 * s, 6 * s);
-        else ctx.roundRect(x - 34 * s, ch / 2 - (busy ? 44 : 56) * s, 68 * s, (busy ? 88 : 112) * s, 34 * s);
-        ctx.fill();
+      if (ph.face === "cat") drawCatFace(ctx, cw, ch, s, blink, busy, ph.eyeColor ?? "#b9f26a");
+      else {
+        // two big eyes, wide apart, so the face reads from across the room
+        ctx.fillStyle = ph.eyeColor ?? (busy ? "#7ee0ff" : "#c9f1ff");
+        for (const x of [cw / 2 - 80 * s, cw / 2 + 80 * s]) {
+          ctx.beginPath();
+          if (blink) ctx.roundRect(x - 36 * s, ch / 2 - 6 * s, 72 * s, 12 * s, 6 * s);
+          else ctx.roundRect(x - 34 * s, ch / 2 - (busy ? 44 : 56) * s, 68 * s, (busy ? 88 : 112) * s, 34 * s);
+          ctx.fill();
+        }
       }
       faceTex.needsUpdate = true;
     };
+    // a cat's face: two triangular ears standing on the case's top edge, dark like the case, pink inside
+    let earH = 0;
+    if (ph.face === "cat") {
+      earH = Math.min(3.8, H * 0.55);
+      const base = Math.min(4.6, W * 0.32);
+      const top = zc + H / 2 + 0.15;
+      const xf = T / 2 + 0.1,
+        xb = -(T / 2 + 0.1);
+      const earMat = keep(new THREE.MeshStandardMaterial({ color: 0x223a63, roughness: 0.7, side: THREE.DoubleSide }));
+      const pinkMat = keep(new THREE.MeshStandardMaterial({ color: 0xf2a1b8, roughness: 0.6, side: THREE.DoubleSide }));
+      for (const side of [1, -1]) {
+        const ym = side * (W / 2 - base / 2 - 0.6);
+        // the apex leans out a little, as a cat's ears do
+        const tri = (x: number, k: number, lift: number): THREE.Vector3[] => [
+          P(x, ym - (base / 2) * k, top + lift),
+          P(x, ym + (base / 2) * k, top + lift),
+          P(x, ym + side * 0.5 * k, top + lift + (earH - lift) * k),
+        ];
+        const [a, b, c] = tri(xf, 1, 0);
+        const [d, e, f] = tri(xb, 1, 0);
+        const prism = new THREE.BufferGeometry().setFromPoints(
+          [a, b, c, f, e, d, a, d, e, a, e, b, b, e, f, b, f, c, c, f, d, c, d, a].map((v) => v.clone()),
+        );
+        prism.computeVertexNormals();
+        pg.add(new THREE.Mesh(keep(prism), earMat));
+        const inner = new THREE.BufferGeometry().setFromPoints(tri(xf + 0.03, 0.62, 0.3));
+        inner.computeVertexNormals();
+        pg.add(new THREE.Mesh(keep(inner), pinkMat));
+      }
+    }
     // the case's back, printed with stamps
     const back = new THREE.Mesh(
       keep(new THREE.PlaneGeometry(W - 0.5, H - 0.5)),
@@ -139,7 +172,7 @@ export function buildAccessories(kit: Kit, meta: RobotMeta, look: Look, m: Brick
     kit.beam(ledgeN, -0.1, 0, bottom - 0.5, mats.black, "y", pg).rotation.y = Math.PI / 2;
     for (const y of [postY, -postY])
       kit.axleCyl(0.26, 1.0, fx, y, zc + 0.6, mats.red, pg, 12).rotation.set(0, Math.PI / 2, 0);
-    height = Math.max(height, bottom + H + 0.2);
+    height = Math.max(height, bottom + H + 0.2 + earH);
     // what it takes up: its box turned by its yaw
     const c = Math.abs(Math.cos(yaw)),
       sn = Math.abs(Math.sin(yaw));
@@ -148,7 +181,7 @@ export function buildAccessories(kit: Kit, meta: RobotMeta, look: Look, m: Brick
     boxes.push(
       new THREE.Box3(
         new THREE.Vector3(px - hx, ph.y - hy, bottom - 1),
-        new THREE.Vector3(px + hx, ph.y + hy, bottom + H + 0.2),
+        new THREE.Vector3(px + hx, ph.y + hy, bottom + H + 0.2 + earH),
       ),
     );
     // the robot's camera is the phone's: at the top of its screen side, looking where the screen looks, down a little
@@ -238,6 +271,70 @@ export function buildAccessories(kit: Kit, meta: RobotMeta, look: Look, m: Brick
       drawFace?.(timeS, s.activity !== "idle");
     },
   };
+}
+
+/** A cat's face on the phone's screen: almond eyes of colour `eye` with slit pupils (wider while the robot acts),
+ *  shut to a curve when it blinks, a pink nose, a "w" mouth and whiskers. `s` scales a 250-pixel-high design. */
+function drawCatFace(
+  ctx: CanvasRenderingContext2D,
+  cw: number,
+  ch: number,
+  s: number,
+  blink: boolean,
+  busy: boolean,
+  eye: string,
+): void {
+  const cx = cw / 2,
+    ey = ch / 2 - 22 * s;
+  for (const x of [cx - 88 * s, cx + 88 * s]) {
+    if (blink) {
+      ctx.strokeStyle = eye;
+      ctx.lineWidth = 7 * s;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(x, ey - 18 * s, 40 * s, Math.PI * 0.2, Math.PI * 0.8);
+      ctx.stroke();
+      continue;
+    }
+    ctx.fillStyle = eye;
+    ctx.beginPath();
+    ctx.ellipse(x, ey, 46 * s, 36 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#0a0f16";
+    ctx.beginPath();
+    ctx.ellipse(x, ey, (busy ? 15 : 7) * s, 32 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(x + 14 * s, ey - 14 * s, 6 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const ny = ey + 58 * s;
+  ctx.fillStyle = "#f2a1b8";
+  ctx.beginPath();
+  ctx.moveTo(cx - 14 * s, ny - 8 * s);
+  ctx.lineTo(cx + 14 * s, ny - 8 * s);
+  ctx.lineTo(cx, ny + 7 * s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "#e9eef5";
+  ctx.lineCap = "round";
+  ctx.lineWidth = 4 * s;
+  ctx.beginPath();
+  ctx.moveTo(cx, ny + 7 * s);
+  ctx.lineTo(cx, ny + 16 * s);
+  ctx.arc(cx - 11 * s, ny + 16 * s, 11 * s, 0, Math.PI);
+  ctx.moveTo(cx + 22 * s, ny + 16 * s);
+  ctx.arc(cx + 11 * s, ny + 16 * s, 11 * s, 0, Math.PI);
+  ctx.stroke();
+  ctx.lineWidth = 3 * s;
+  ctx.beginPath();
+  for (const side of [-1, 1])
+    for (const k of [-1, 0, 1]) {
+      ctx.moveTo(cx + side * 40 * s, ny + 6 * s + k * 9 * s);
+      ctx.lineTo(cx + side * 150 * s, ny - 4 * s + k * 22 * s);
+    }
+  ctx.stroke();
 }
 
 function phoneCaseTexture(portrait: boolean): THREE.CanvasTexture {

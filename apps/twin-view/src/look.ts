@@ -72,6 +72,11 @@
 //       "screen": "front" | "back" | "left" | "right",  which way its screen (the face) looks; default "front"
 //       "yaw_deg": n,                                   turned from that about the vertical
 //       "orientation": "landscape" | "portrait"         default "landscape"
+//       "face": "eyes" | "cat"                          the screen's face: two round eyes, or a cat's (slit pupils,
+//                                                       nose, whiskers) with two ears on the phone's top edge;
+//                                                       default "eyes"
+//       "eye_color": "#rrggbb"                          the eyes' colour; default the face's own (light blue
+//                                                       eyes, green cat's eyes)
 //     },
 //     "bumper": {"x" | "x_cm": n},                      a bar of beams and bricks across the body; default none
 //     "label": "3",                                     a paper label on the brick's left side (4 characters)
@@ -130,6 +135,10 @@ export interface PhonePlace {
   /** Which way the screen looks, robot frame, degrees counter-clockwise from ahead. */
   yaw: number;
   portrait: boolean;
+  /** What its screen shows: two round eyes, or a cat's face with ears on top of the phone. */
+  face: "eyes" | "cat";
+  /** The eyes' colour (`#rrggbb`), or null for the face's own. */
+  eyeColor: string | null;
 }
 export interface Look {
   drive: "tracks" | "wheels" | "none";
@@ -246,6 +255,9 @@ export function lookOf(robot: RobotMeta): Look {
               oneOf(phone.screen, ["front", "back", "left", "right"] as const, "front")
             ] + n(phone.yaw_deg, 0),
           portrait: phone.orientation === "portrait",
+          face: oneOf(phone.face, ["eyes", "cat"] as const, "eyes"),
+          eyeColor:
+            typeof phone.eye_color === "string" && /^#[0-9a-f]{6}$/i.test(phone.eye_color) ? phone.eye_color : null,
         }
       : null,
     motors,
