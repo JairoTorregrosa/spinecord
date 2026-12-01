@@ -65,7 +65,7 @@ Each finding names its owner. **physics** is `packages/sim-ev3` and `packages/si
 8. **Infrared ignores surface colour, and its range claims about 95 cm.**
    - A black surface at 38 cm reads 41 in the twin; on the stock firmware it reads 88–90 (issue 518).
    - The twin reads 100 only from 94 cm. LEGO and ev3dev say about 70 cm.
-   - Orugas steers by this sensor, which sits about 20 cm above the floor; the 2D twin has no floor return.
+   - Orugas steers by this sensor, which sits about 20 cm above the floor; the twin's level beam has no floor return.
    - Class: missing effect (albedo), plus a disputed constant. Owner: physics; the 95 cm in the provider's note is the provider's.
    - Fix: add a per-box albedo (default white) that scales the return. Measure the 70–100 cm part of the curve on a real sensor.
 9. **The gyro never under-counts slow turns and exceeds its 440 deg/s range.**
