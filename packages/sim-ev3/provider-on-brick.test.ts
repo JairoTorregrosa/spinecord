@@ -42,7 +42,8 @@ const TOLERANCE_DEG = 25;
 /**
  * Chains single operations toward a wheel-degree target, as the runtime does (CONTRACT.md §4): progress is a fresh
  * reading of the wheels before each operation, so what they coasted between operations sizes the next one; coast
- * between operations, brake on the last one, and close the move with one reading with nothing running.
+ * between operations, brake on the last one. The target is judged reached only on a reading taken after a brake,
+ * with nothing running, so a move ends within TOLERANCE_DEG of its target on every wheel's lead.
  */
 async function pairMove(
   ev3: Ev3Provider,
@@ -61,16 +62,24 @@ async function pairMove(
     return { reason, left_deg: l - l0, right_deg: r - r0, ops };
   };
   const ops: CommandResult[] = [];
+  let still = false; // braked since the last operation: the next reading is one with nothing running
   for (let i = 0; i < 80; i++) {
-    // one share of the whole move, as the runtime sizes it: read on the wheel with the longer way, so the next
-    // operation keeps the commanded ratio instead of steering against a degree the wheels stopped apart
+    // one share of the whole move, as the runtime sizes it, so the next operation keeps the commanded ratio instead
+    // of steering against a degree the wheels stopped apart: the mean of both wheels' shares (the axle's centre on a
+    // straight move, the encoder heading on a spin), or the one wheel's with a way to go when the other's is 0
     const [l, r] = await wheels();
-    const leadLeft = Math.abs(left) >= Math.abs(right);
-    const share = 1 - (leadLeft ? (l - l0) / left : (r - r0) / right);
+    const shares = [left ? (l - l0) / left : null, right ? (r - r0) / right : null].filter((x) => x !== null);
+    const share = 1 - shares.reduce((a, b) => a + b, 0) / shares.length;
     const remL = left * share,
       remR = right * share;
-    // Close enough: the provider brakes when a poll sees the target, so a move ends a few degrees past it.
-    if (Math.max(Math.abs(remL), Math.abs(remR)) <= TOLERANCE_DEG) return done("completed", ops);
+    // Close enough: the provider brakes when a poll sees the target, so a move ends a few degrees past it. A wheel
+    // that may still turn is braked first and read again (CONTRACT.md §4: a reading with nothing running decides).
+    if (Math.max(Math.abs(remL), Math.abs(remR)) <= TOLERANCE_DEG) {
+      if (still) return { reason: "completed", left_deg: l - l0, right_deg: r - r0, ops };
+      await ev3.command("ev3.pair", "brake", {}, idle());
+      still = true;
+      continue;
+    }
     // Coast while more operations follow; brake on the one that can reach the target.
     const last = Math.max(Math.abs(remL), Math.abs(remR)) <= (speed_pct / 100) * LARGE_DEG_S * 0.25 * 0.9;
     const op = await ev3.command(
@@ -80,6 +89,7 @@ async function pairMove(
       idle(),
     );
     ops.push(op);
+    still = false;
     if (op.reason !== "completed" && op.reason !== "timeout") return done(op.reason, ops);
   }
   throw new Error("pairMove: did not converge");
@@ -150,12 +160,9 @@ describe("Ev3Provider on SimBrick", () => {
     expect(turn.reason).toBe("completed");
     const spun = (brick.tacho("C") - c0 - (brick.tacho("B") - b0)) / 2;
     const byEncoders = ((spun / perCm / (13.5 / 2)) * 180) / Math.PI;
-    // the body turns 0.8 of what the encoders turned (turn_scrub 0.2), whatever the encoders turned
+    // the body turns 0.8 of what the encoders turned (turn_scrub 0.2)
     expect(Math.abs((world.pose.th * 180) / Math.PI - 0.8 * byEncoders)).toBeLessThan(0.5);
-    // and the encoders turned 90 deg within the wheel degrees pairMove leaves (as the chained moves below): the polls
-    // ride on real timers, so the stop lands a timer tick late, more on a loaded runner
-    const slackDeg = (((TOLERANCE_DEG + 15) / perCm / (13.5 / 2)) * 180) / Math.PI;
-    expect(Math.abs(byEncoders - 90)).toBeLessThanOrEqual(slackDeg);
+    expect(Math.abs((world.pose.th * 180) / Math.PI - 72)).toBeLessThan(4);
   }, 15000);
 
   test("a medium motor's speed_deg_s is read at the medium motor's scale, a large one's at the large one's", async () => {
