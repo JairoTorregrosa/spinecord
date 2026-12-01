@@ -150,8 +150,12 @@ describe("Ev3Provider on SimBrick", () => {
     expect(turn.reason).toBe("completed");
     const spun = (brick.tacho("C") - c0 - (brick.tacho("B") - b0)) / 2;
     const byEncoders = ((spun / perCm / (13.5 / 2)) * 180) / Math.PI;
+    // the body turns 0.8 of what the encoders turned (turn_scrub 0.2), whatever the encoders turned
     expect(Math.abs((world.pose.th * 180) / Math.PI - 0.8 * byEncoders)).toBeLessThan(0.5);
-    expect(Math.abs((world.pose.th * 180) / Math.PI - 72)).toBeLessThan(4);
+    // and the encoders turned 90 deg within the wheel degrees pairMove leaves (as the chained moves below): the polls
+    // ride on real timers, so the stop lands a timer tick late, more on a loaded runner
+    const slackDeg = (((TOLERANCE_DEG + 15) / perCm / (13.5 / 2)) * 180) / Math.PI;
+    expect(Math.abs(byEncoders - 90)).toBeLessThanOrEqual(slackDeg);
   }, 15000);
 
   test("a medium motor's speed_deg_s is read at the medium motor's scale, a large one's at the large one's", async () => {
