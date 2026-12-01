@@ -10,10 +10,10 @@ Talk to a LEGO EV3 robot through Claude. No robot? You get its twin in 3D, in yo
 
 | | What it is | What it does for you |
 |---|---|---|
-| **The MCP server** | How Claude reaches the real world: one fixed set of tools (look, move, stop) that Claude calls through MCP | Claude drives a real EV3 over USB, and can borrow the camera, microphone and speaker of a phone or a computer |
+| **The MCP server** | How Claude reaches the real world: one fixed set of tools (look, move, stop) that Claude calls through MCP | Claude drives a real EV3 over USB. It can also borrow the camera, microphone and speaker of a phone or a computer ([how](docs/manual.md#peripheral-pages-devices-lent-by-a-browser)) |
 | **The 3D simulator** | Your robot's twin: an EV3 brick emulated in a room with walls, boxes, ramps and physics, drawn in a 3D page | Claude drives the twin with the same tools. You watch it, pick it up, put boxes in its way, and ask Claude for another map |
 
-The twin runs the real EV3 driver against an emulated brick, so Claude uses the same tools, and spinecord the same code, on the screen and on the floor. One robot or the other, or both at once.
+The twin runs the same program spinecord uses for a real EV3, against a brick that exists only in the computer, so Claude uses the same tools on the screen and on the floor. One robot or the other, or both at once.
 
 ## Start
 

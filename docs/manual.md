@@ -77,7 +77,7 @@ You act only at these moments:
 1. Say who pays, if you have an EV3, a name for the robot if you want, and yes to the whole plan, in one answer.
 2. Credits only: sign in on the platform.claude.com page that opens, pick the organization with the credits, and click Authorize.
 3. Credits only: say yes when the agent names the organization that pays.
-4. Allow the folder `mi-robot` when Claude asks. With the app's plan the robot's Claude is the same chat, moved to that folder; with credits it is Claude Code in a terminal the agent opens, where you choose *Yes, I trust this folder*.
+4. Allow the folder `mi-robot` when Claude asks. With the app's plan the robot's Claude is the same chat, moved to that folder; where the chat cannot move, you open a new session in `mi-robot` as the agent says. With credits it is Claude Code in a terminal the agent opens, where you choose *Yes, I trust this folder*.
 5. Type the request it gives you, watch the robot move on the 3D page that opens, and say that it moved.
 
 The states and their checks are in [`.claude/skills/setup-spinecord/SKILL.md`](../.claude/skills/setup-spinecord/SKILL.md). The steps after the clone are one script, `bun scripts/setup.ts <step>`. Each step checks first and acts only when needed, so a second run changes nothing. `bun scripts/setup.ts status` names the next step. The robots it registers are in [`robots.json`](../.claude/skills/setup-spinecord/robots.json) next to the skill.
