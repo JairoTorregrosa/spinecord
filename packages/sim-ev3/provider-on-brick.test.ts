@@ -162,7 +162,11 @@ describe("Ev3Provider on SimBrick", () => {
     const byEncoders = ((spun / perCm / (13.5 / 2)) * 180) / Math.PI;
     // the body turns 0.8 of what the encoders turned (turn_scrub 0.2)
     expect(Math.abs((world.pose.th * 180) / Math.PI - 0.8 * byEncoders)).toBeLessThan(0.5);
-    expect(Math.abs((world.pose.th * 180) / Math.PI - 72)).toBeLessThan(4);
+    // and the encoders turned 90 deg within what pairMove leaves, TOLERANCE_DEG on the wheels (about 6.5 deg of encoder
+    // turn, 5.2 of body turn on this base): with a timer of about 15 ms (Windows) times SPEEDUP the braking operation
+    // sees its target late, about 22 wheel degrees at 40 %; on a finer timer it lands within half a degree
+    const slackDeg = ((TOLERANCE_DEG / perCm / (13.5 / 2)) * 180) / Math.PI;
+    expect(Math.abs(byEncoders - 90)).toBeLessThanOrEqual(slackDeg);
   }, 15000);
 
   test("a medium motor's speed_deg_s is read at the medium motor's scale, a large one's at the large one's", async () => {
