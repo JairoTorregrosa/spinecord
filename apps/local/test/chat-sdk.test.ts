@@ -1,7 +1,7 @@
 // --chat's Claude Agent SDK is a package of its own (apps/chat-sdk): the server's install leaves it out, and --chat
 // without it says, before it starts, the one command that adds it.
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_SDK_INSTALL, chatSdkMissing } from "../src/chat-sdk";
@@ -30,8 +30,23 @@ test("without the SDK: what is missing, where, and the one command that installs
   } finally {
     rmSync(empty, { recursive: true, force: true });
   }
-  // this checkout's development install (`bun install`) has it
-  expect(chatSdkMissing()).toBeNull();
+});
+
+test("with the SDK where the chat's package resolves it: nothing is missing", () => {
+  // a folder that holds the package, not this checkout's install: CI runs these tests on the server's install too
+  const dir = mkdtempSync(join(tmpdir(), "spinecord-sdk-"));
+  try {
+    const sdk = join(dir, "node_modules", "@anthropic-ai", "claude-agent-sdk");
+    mkdirSync(sdk, { recursive: true });
+    writeFileSync(
+      join(sdk, "package.json"),
+      JSON.stringify({ name: "@anthropic-ai/claude-agent-sdk", main: "index.js" }),
+    );
+    writeFileSync(join(sdk, "index.js"), "export {};\n");
+    expect(chatSdkMissing(dir)).toBeNull();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the doctor fails --chat without the SDK, with the command; says ok with it; says nothing without --chat", async () => {
