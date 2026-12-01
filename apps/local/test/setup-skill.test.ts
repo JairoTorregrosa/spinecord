@@ -204,7 +204,13 @@ test("setup.ts registers bun by its full path, so a terminal without bun on PATH
 
 test("setup.ts registers absolute paths, the EV3 first, and prints a launch line per shell", () => {
   const robots = { twin: ["--twin", "d/r.json", "--world", "d/w.json", "--view"], ev3: "d/r.json" };
-  expect(robotArgs(robots, null, "/r")).toEqual(["--twin", "/r/d/r.json", "--world", "/r/d/w.json", "--view"]);
+  expect(robotArgs(robots, null, "/r")).toEqual([
+    "--twin",
+    join("/r", "d/r.json"),
+    "--world",
+    join("/r", "d/w.json"),
+    "--view",
+  ]);
   expect(robotArgs(robots, "/home/a/mi-robot/robots/r.json", "/r").slice(0, 3)).toEqual([
     "--ev3",
     "/home/a/mi-robot/robots/r.json",
@@ -217,7 +223,7 @@ test("setup.ts registers absolute paths, the EV3 first, and prints a launch line
     "--twin",
     "/home/a/mi-robot/robot.json",
     "--world",
-    "/r/d/w.json",
+    join("/r", "d/w.json"),
     "--view",
   ]);
   expect(robotArgs({ twin: ["--twin", "--view"], ev3: "d/r.json" }, null, "/r", undefined, "/o.json")).toEqual([
@@ -448,7 +454,8 @@ posixOnly("the deadline holds, and no job that a shell profile starts outlives t
     for (const pid of pids(join(dir, "bg.pid"))) expect(await gone(pid)).toBe(true);
     // a shell that hangs in its profile: a fail at the deadline, and its jobs end with it
     const hang = join(dir, "hang-sh");
-    writeFileSync(hang, `#!/bin/sh\nsleep 30 &\nsleep 31 &\necho $(jobs -p) > '${join(dir, "hang.pid")}'\nwait\n`, {
+    // each job's pid from $!: `$(jobs -p)` runs in a subshell, which has no jobs under dash (Ubuntu's /bin/sh)
+    writeFileSync(hang, `#!/bin/sh\nsleep 30 &\na=$!\nsleep 31 &\necho "$a $!" > '${join(dir, "hang.pid")}'\nwait\n`, {
       mode: 0o755,
     });
     t0 = Date.now();
