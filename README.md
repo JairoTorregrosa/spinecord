@@ -6,6 +6,15 @@ Talk to a LEGO EV3 robot through Claude. No robot? You get its twin in 3D, in yo
 
 ![The simulated twin of an EV3 robot in its room](docs/images/twin.jpg)
 
+## Two products, one install
+
+| | What it is | What it does for you |
+|---|---|---|
+| **The MCP server** | How Claude reaches the real world: one fixed set of tools (look, move, stop) that Claude calls through MCP | Claude drives a real EV3 over USB, and can borrow the camera, microphone and speaker of a phone or a computer |
+| **The 3D simulator** | Your robot's twin: an EV3 brick emulated in a room with walls, boxes, ramps and physics, drawn in a 3D page | Claude drives the twin with the same tools. You watch it, pick it up, put boxes in its way, and ask Claude for another map |
+
+The twin runs the real EV3 driver against an emulated brick, so Claude uses the same tools, and spinecord the same code, on the screen and on the floor. One robot or the other, or both at once.
+
 ## Start
 
 1. Open a coding agent on macOS, Windows or Linux: the Code tab of the Claude desktop app, Claude Code, Codex or another one.
@@ -45,7 +54,7 @@ In the 3D page you can pick the robot up, put boxes in its way, press the button
 | The twin to be the robot you built | "This is my robot, make the twin match it", with a photo |
 | Another name | "Call the robot Rayo" |
 | The real EV3 | Plug it in with the USB cable and say "I have an EV3 now" |
-| Another map | "Use the laberinto map" (or pista, slalom, reparto, bodega, sala) |
+| Another map | "Use the laberinto map" (or sala, pista, slalom, reparto, bodega; with ramps and heights: rampa, puente, escalones, colina, circuito) |
 
 Claude asks only what the photo does not show: which port, which side, which wheels.
 

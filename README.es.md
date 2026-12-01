@@ -6,6 +6,15 @@ Habla con un robot LEGO EV3 a través de Claude. ¿No tienes robot? Tienes su ge
 
 ![El gemelo simulado de un robot EV3 en su sala](docs/images/twin.jpg)
 
+## Dos productos, una instalación
+
+| | Qué es | Qué hace por ti |
+|---|---|---|
+| **El servidor MCP** | Cómo Claude llega al mundo real: un conjunto fijo de herramientas (mirar, moverse, parar) que Claude llama por MCP | Claude maneja un EV3 de verdad por USB, y puede usar la cámara, el micrófono y el parlante de un teléfono o de un computador |
+| **El simulador 3D** | El gemelo de tu robot: un ladrillo EV3 emulado en una sala con paredes, cajas, rampas y física, dibujado en una página 3D | Claude maneja el gemelo con las mismas herramientas. Tú lo ves, lo levantas, le pones cajas en el camino y le pides a Claude otro mapa |
+
+El gemelo corre el driver real del EV3 contra un ladrillo emulado, así que Claude usa las mismas herramientas, y spinecord el mismo código, en la pantalla y en el piso. Un robot u otro, o los dos a la vez.
+
 ## Empezar
 
 1. Abre un agente de código en macOS, Windows o Linux: la pestaña Code de la app de escritorio de Claude, Claude Code, Codex u otro.
@@ -45,7 +54,7 @@ En la página 3D puedes levantar el robot, ponerle cajas en el camino, pulsar lo
 | Que el gemelo sea el robot que armaste | "Este es mi robot, haz que el gemelo sea igual", con una foto |
 | Otro nombre | "Llama al robot Rayo" |
 | El EV3 de verdad | Conéctalo con el cable USB y di "ya tengo un EV3" |
-| Otro mapa | "Usa el mapa laberinto" (o pista, slalom, reparto, bodega, sala) |
+| Otro mapa | "Usa el mapa laberinto" (o sala, pista, slalom, reparto, bodega; con rampas y alturas: rampa, puente, escalones, colina, circuito) |
 
 Claude pregunta solo lo que la foto no muestra: qué puerto, qué lado, qué ruedas.
 

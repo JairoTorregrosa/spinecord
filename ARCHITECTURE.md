@@ -4,6 +4,17 @@
 
 **spinecord**: the spinal cord between a brain (the model) and a body (the robot). The model decides; the runtime runs fast reflexes next to the hardware. Package scope `@spinecord/*`.
 
+## Two products
+
+One process (`apps/local`) serves both. They meet at the `Provider` interface and at the robot file.
+
+| Product | What it is | Packages and apps |
+|---|---|---|
+| **The MCP server** | The fixed tool catalog a model calls, the runtime that runs it next to the hardware, and the robots of the real world behind it | `protocol`, `runtime`, `driver-ev3`, `driver-ev3dev`, `page-hub`, `apps/local`, `apps/robot-page`, `apps/peripheral-page` |
+| **The 3D simulator** | The twin: an emulated EV3 brick in a world with physics, sensors and terrain, and the 3D page that draws it and takes a person's hand | `sim-ev3`, `sim-world`, `lego-parts`, `apps/twin-view` (`apps/chat-sdk`: its experimental chat) |
+
+The twin is a robot of the MCP server like any other: `sim-ev3` implements `driver-ev3`'s Transport, so the server reaches a twin through the real `Ev3Provider`, and `sim-world`'s `SimWorldProvider` adds the devices no hardware has (`sim.world`, `sim.camera`, `sim.speaker`). The runtime and the tools never ask whether a robot is simulated; only `apps/local` knows, to build a twin and to stream it to the 3D page.
+
 ## Dependency direction
 
 ```

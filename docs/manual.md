@@ -2,37 +2,59 @@
 
 For coding agents and developers. A person who only wants to drive a robot reads the [README](../README.md).
 
-The spinal cord between a model and a robot. The model decides; spinecord runs the reflexes next to the hardware (bounded moves, `until` conditions, stop) and exposes one fixed set of generic MCP tools for real robots and their simulated twins. It runs on your computer: one process that an MCP client starts, with the MCP server, the runtime and the robots inside.
+spinecord is two products in one repository, served by one process that an MCP client starts on your computer:
+
+1. **The MCP server** ([`apps/local`](../apps/local)): how a model reaches the physical world. It serves one fixed set of 16 generic MCP tools (discover, sense, act, programs, loops) and runs the reflexes next to the hardware: bounded moves, `until` conditions, loops, a verified `stop`. Behind the tools stands a robot: a LEGO EV3 on stock firmware over USB (through the bridge page), an EV3 on ev3dev over SSH, devices that browser pages lend (a phone's camera, microphone, speaker), or a twin.
+2. **The 3D simulator**: the twin. A byte-level emulator of the EV3 firmware ([`sim-ev3`](../packages/sim-ev3)) in a world with physics, sensor models and terrain ([`sim-world`](../packages/sim-world)), drawn in a 3D page a person watches and touches ([`twin-view`](../apps/twin-view), `--view`), from the sizes of real LEGO parts ([`lego-parts`](../packages/lego-parts)). The twin runs the real `Ev3Provider` against the emulated brick: a model calls the same tools on a twin and on a real robot, and the server runs the same driver code for both.
+
+The seam between them is the robot file: one file describes a robot for the runtime (`profile`, `hardware`) and for its twin (`twin`: what is plugged in, the footprint, the look), so `--ev3 robot.json --twin robot.json` runs a robot and its twin side by side. No account, no network service: the MCP server, the runtime and every robot, twins included, live in that one process.
 
 ```mermaid
 flowchart LR
   M[Model<br/>MCP client] -- MCP over stdio --> L[apps/local<br/>tools · robot state]
-  L --> R[runtime<br/>chunking · until · programs]
-  R --> E[driver-ev3<br/>stock firmware]
-  R --> V[driver-ev3dev<br/>SSH bridge]
-  R --> T[sim-ev3 + sim-world<br/>byte-level twin]
-  E -- WebSocket on 127.0.0.1 --> P[bridge page<br/>Chrome or Edge · WebHID]
-  P -- USB --> B1[EV3]
-  V -- SSH --> B2[EV3 on ev3dev]
+  L --> R[runtime<br/>chunking · until · programs · loops]
+  subgraph real [Real world]
+    E[driver-ev3<br/>stock firmware] -- WebSocket on 127.0.0.1 --> P[bridge page<br/>Chrome or Edge · WebHID]
+    P -- USB --> B1[EV3]
+    V[driver-ev3dev<br/>SSH bridge] -- SSH --> B2[EV3 on ev3dev]
+    H[page-hub] -- WebSocket --> G[peripheral page<br/>phone or computer]
+  end
+  subgraph sim [3D simulator]
+    T[driver-ev3 on sim-ev3<br/>emulated brick] --> W[sim-world<br/>physics · sensors · terrain]
+    X[twin-view<br/>3D page in a browser]
+  end
+  R --> E
+  R --> V
+  R --> H
+  R --> T
+  L -- "--view: WebSocket on 127.0.0.1" --> X
 ```
 
-| Package | Does |
-|---|---|
-| [`protocol`](../packages/protocol) | types, state machines, tool catalog, validators |
-| [`driver-ev3`](../packages/driver-ev3) | LEGO EV3, stock firmware, direct commands over WebHID |
-| [`driver-ev3dev`](../packages/driver-ev3dev) | LEGO EV3 on ev3dev, SSH line bridge with on-brick watchdog |
-| [`sim-world`](../packages/sim-world) | JSON worlds, 2D physics, sensor models, declarative training |
-| [`sim-ev3`](../packages/sim-ev3) | byte-level EV3 firmware emulator: the twin runs the real driver |
-| [`runtime`](../packages/runtime) | runs tools next to the hardware: chunking, conditions, programs |
-| [`page-hub`](../packages/page-hub) | the peripheral pages of one robot, as a provider |
-| [`lego-parts`](../packages/lego-parts) | the real LEGO parts as data: sizes, ports, official builds ([docs](lego-parts.md)) |
+**The MCP server and the real world**
 
-| App | Does |
+| Piece | Does |
 |---|---|
-| [`local`](../apps/local) | the server: MCP over stdio, the runtime and the robots (twin, ev3dev, stock EV3) in one bun process |
-| [`robot-page`](../apps/robot-page) | the bridge page a person opens in Chrome or Edge to lend a stock EV3 over USB; `local` serves it on `127.0.0.1` |
-| [`twin-view`](../apps/twin-view) | the 3D page a person opens to watch the twins move with the MCP calls, and to move the robot, set boxes down and press the brick's buttons; `local --view` serves it on `127.0.0.1`, and with `--chat` a chat with Claude in it ([docs](chat-voice.md)) |
-| [`peripheral-page`](../apps/peripheral-page) | the page a person opens to lend a robot this computer's camera, microphone, speaker, screen and buttons; `local --pages` serves it on `127.0.0.1` ([docs](peripheral-pages.md)) |
+| [`protocol`](../packages/protocol) | types, state machines, the tool catalog, validators, the law of a loop |
+| [`runtime`](../packages/runtime) | runs tools next to the hardware: chunking, conditions, programs, loops |
+| [`driver-ev3`](../packages/driver-ev3) | LEGO EV3, stock firmware, direct commands over WebHID |
+| [`driver-ev3dev`](../packages/driver-ev3dev) | LEGO EV3 on ev3dev, SSH line bridge with on-brick watchdog and loops |
+| [`page-hub`](../packages/page-hub) | the peripheral pages of one robot, as a provider |
+| [`apps/local`](../apps/local) | the server: MCP over stdio, the runtime and the robots (twin, ev3dev, stock EV3, pages) in one bun process |
+| [`apps/robot-page`](../apps/robot-page) | the bridge page a person opens in Chrome or Edge to lend a stock EV3 over USB; `local` serves it on `127.0.0.1` |
+| [`apps/peripheral-page`](../apps/peripheral-page) | the page a person opens to lend a robot this computer's or a phone's camera, microphone, speaker, screen and buttons; `local --pages` serves it ([docs](peripheral-pages.md)) |
+
+**The 3D simulator**
+
+| Piece | Does |
+|---|---|
+| [`sim-ev3`](../packages/sim-ev3) | byte-level EV3 firmware emulator: the twin runs the real driver |
+| [`sim-world`](../packages/sim-world) | JSON worlds, planar physics with terrain (ramps, platforms, steps, tilt and falls), sensor models, declarative training |
+| [`lego-parts`](../packages/lego-parts) | the real LEGO parts as data: sizes, ports, official builds ([docs](lego-parts.md)) |
+| [`apps/twin-view`](../apps/twin-view) | the 3D page a person opens to watch the twins move with the MCP calls, and to move the robot, set boxes down and press the brick's buttons; `local --view` serves it on `127.0.0.1`, and with `--chat` a chat with Claude in it ([docs](chat-voice.md)) |
+
+How close the twin is to a real EV3, measured: [`docs/twin-fidelity.md`](twin-fidelity.md).
+
+**Built on the server**
 
 | Example | Does |
 |---|---|
@@ -44,7 +66,7 @@ One process on your laptop: the MCP server, the runtime and the robots. No accou
 
 ### Set up with your coding agent
 
-A coding agent (Claude Code, Codex, or another one) can do the whole setup on macOS, Windows or Linux. It installs git, bun, the [`ant` CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart) and Claude Code, and logs in to the Console organization that holds your API credits with `ant auth login`, so no API key is made or copied. It registers spinecord in a folder of your own, `~/mi-robot`, and runs the doctor. It ends with Claude driving the robot while you watch. Without an EV3 you watch the tracked robot of [`deployments/orugas`](../deployments/orugas) in its room, in the [3D view](#3d-view-of-the-twins). With an EV3, the robot goes on to USB. Give the agent this prompt:
+A coding agent (the Code tab of the Claude desktop app, Claude Code, Codex or another one) can do the whole setup on macOS, Windows or Linux. It asks who pays for Claude: the plan of the person's Claude app login (Pro or Max), or the API credits of a Console organization. It installs git, bun and Claude Code, and for credits the [`ant` CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart), with which it logs in to that organization (`ant auth login`), so no API key is made or copied. It registers spinecord in a folder of your own, `~/mi-robot`, and runs the doctor. It ends with Claude driving the robot while you watch. Without an EV3 you watch the tracked robot of [`deployments/orugas`](../deployments/orugas) in its room, in the [3D view](#3d-view-of-the-twins). With an EV3, the robot goes on to USB. Give the agent this prompt:
 
 ```text
 Read https://raw.githubusercontent.com/JairoTorregrosa/spinecord/main/.claude/skills/setup-spinecord/SKILL.md and follow it.
@@ -52,15 +74,15 @@ Read https://raw.githubusercontent.com/JairoTorregrosa/spinecord/main/.claude/sk
 
 You act only at these moments:
 
-1. Say if you have an EV3, give the robot a name if you want, and say yes to the whole plan, in one answer.
-2. Sign in on the platform.claude.com page that opens, pick the organization with the credits, and click Authorize.
-3. Say yes when the agent names the organization that pays.
-4. Paste the launch line it gives you into a new terminal, and choose Yes when Claude Code asks if you trust the folder.
+1. Say who pays, if you have an EV3, a name for the robot if you want, and yes to the whole plan, in one answer.
+2. Credits only: sign in on the platform.claude.com page that opens, pick the organization with the credits, and click Authorize.
+3. Credits only: say yes when the agent names the organization that pays.
+4. Allow the folder `mi-robot` when Claude asks. With the app's plan the robot's Claude is the same chat, moved to that folder; with credits it is Claude Code in a terminal the agent opens, where you choose *Yes, I trust this folder*.
 5. Type the request it gives you, watch the robot move on the 3D page that opens, and say that it moved.
 
 The states and their checks are in [`.claude/skills/setup-spinecord/SKILL.md`](../.claude/skills/setup-spinecord/SKILL.md). The steps after the clone are one script, `bun scripts/setup.ts <step>`. Each step checks first and acts only when needed, so a second run changes nothing. `bun scripts/setup.ts status` names the next step. The robots it registers are in [`robots.json`](../.claude/skills/setup-spinecord/robots.json) next to the skill.
 
-No coding agent yet? Install Claude Code ([setup](https://code.claude.com/docs/en/setup)), run `claude`, choose the Console account at the login, then "Sign in with your Console account", and pick the organization with the credits. That sign-in makes no API key ([authentication](https://code.claude.com/docs/en/authentication#sign-in-without-an-api-key)).
+No coding agent yet? Install Claude Code ([setup](https://code.claude.com/docs/en/setup)) and run `claude`. At the login, your Claude app account makes your plan pay; "Sign in with your Console account" and the organization with the credits make the credits pay. Neither sign-in makes an API key ([authentication](https://code.claude.com/docs/en/authentication#sign-in-without-an-api-key)).
 
 The steps below set spinecord up by hand.
 
