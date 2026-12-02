@@ -39,23 +39,46 @@ const value = async (ev3: Ev3Provider, device: string, channel: string, allow_mo
   return r.value;
 };
 const TOLERANCE_DEG = 25;
-/** Chains single operations toward a wheel-degree target, as the runtime does: coast between them, brake on the last one. */
+/**
+ * Chains single operations toward a wheel-degree target, as the runtime does (CONTRACT.md §4): progress is a fresh
+ * reading of the wheels before each operation, so what they coasted between operations sizes the next one; coast
+ * between operations, brake on the last one. The target is judged reached only on a reading taken after a brake,
+ * with nothing running, so a move ends within TOLERANCE_DEG of its target on every wheel's lead.
+ */
 async function pairMove(
   ev3: Ev3Provider,
   left: number,
   right: number,
   speed_pct: number,
 ): Promise<{ reason: string; left_deg: number; right_deg: number; ops: CommandResult[] }> {
-  let l = 0,
-    r = 0;
+  const wheels = async (): Promise<[number, number]> => [
+    (await value(ev3, "ev3.B", "position_deg")) as number,
+    (await value(ev3, "ev3.C", "position_deg")) as number,
+  ];
+  const [l0, r0] = await wheels();
+  const done = async (reason: string, ops: CommandResult[]) => {
+    await ev3.command("ev3.pair", "brake", {}, idle()); // the operations coasted: end the move with a verified brake
+    const [l, r] = await wheels();
+    return { reason, left_deg: l - l0, right_deg: r - r0, ops };
+  };
   const ops: CommandResult[] = [];
+  let still = false; // braked since the last operation: the next reading is one with nothing running
   for (let i = 0; i < 80; i++) {
-    const remL = left - l,
-      remR = right - r;
-    // Close enough: the provider brakes when a poll sees the target, so a move ends a few degrees past it.
+    // one share of the whole move, as the runtime sizes it, so the next operation keeps the commanded ratio instead
+    // of steering against a degree the wheels stopped apart: the mean of both wheels' shares (the axle's centre on a
+    // straight move, the encoder heading on a spin), or the one wheel's with a way to go when the other's is 0
+    const [l, r] = await wheels();
+    const shares = [left ? (l - l0) / left : null, right ? (r - r0) / right : null].filter((x) => x !== null);
+    const share = 1 - shares.reduce((a, b) => a + b, 0) / shares.length;
+    const remL = left * share,
+      remR = right * share;
+    // Close enough: the provider brakes when a poll sees the target, so a move ends a few degrees past it. A wheel
+    // that may still turn is braked first and read again (CONTRACT.md §4: a reading with nothing running decides).
     if (Math.max(Math.abs(remL), Math.abs(remR)) <= TOLERANCE_DEG) {
-      await ev3.command("ev3.pair", "brake", {}, idle()); // the operations coasted: end the move with a verified brake
-      return { reason: "completed", left_deg: l, right_deg: r, ops };
+      if (still) return { reason: "completed", left_deg: l - l0, right_deg: r - r0, ops };
+      await ev3.command("ev3.pair", "brake", {}, idle());
+      still = true;
+      continue;
     }
     // Coast while more operations follow; brake on the one that can reach the target.
     const last = Math.max(Math.abs(remL), Math.abs(remR)) <= (speed_pct / 100) * LARGE_DEG_S * 0.25 * 0.9;
@@ -66,12 +89,8 @@ async function pairMove(
       idle(),
     );
     ops.push(op);
-    l += op.measured.left_deg as number;
-    r += op.measured.right_deg as number;
-    if (op.reason !== "completed" && op.reason !== "timeout") {
-      await ev3.command("ev3.pair", "brake", {}, idle());
-      return { reason: op.reason, left_deg: l, right_deg: r, ops };
-    }
+    still = false;
+    if (op.reason !== "completed" && op.reason !== "timeout") return done(op.reason, ops);
   }
   throw new Error("pairMove: did not converge");
 }
@@ -141,11 +160,12 @@ describe("Ev3Provider on SimBrick", () => {
     expect(turn.reason).toBe("completed");
     const spun = (brick.tacho("C") - c0 - (brick.tacho("B") - b0)) / 2;
     const byEncoders = ((spun / perCm / (13.5 / 2)) * 180) / Math.PI;
-    // the body turns 0.8 of what the encoders turned (turn_scrub 0.2), whatever the encoders turned
+    // the body turns 0.8 of what the encoders turned (turn_scrub 0.2)
     expect(Math.abs((world.pose.th * 180) / Math.PI - 0.8 * byEncoders)).toBeLessThan(0.5);
-    // and the encoders turned 90 deg within the wheel degrees pairMove leaves (as the chained moves below): the polls
-    // ride on real timers, so the stop lands a timer tick late, more on a loaded runner
-    const slackDeg = (((TOLERANCE_DEG + 15) / perCm / (13.5 / 2)) * 180) / Math.PI;
+    // and the encoders turned 90 deg within what pairMove leaves, TOLERANCE_DEG on the wheels (about 6.5 deg of encoder
+    // turn, 5.2 of body turn on this base): with a timer of about 15 ms (Windows) times SPEEDUP the braking operation
+    // sees its target late, about 22 wheel degrees at 40 %; on a finer timer it lands within half a degree
+    const slackDeg = ((TOLERANCE_DEG / perCm / (13.5 / 2)) * 180) / Math.PI;
     expect(Math.abs(byEncoders - 90)).toBeLessThanOrEqual(slackDeg);
   }, 15000);
 
@@ -335,7 +355,9 @@ describe("Ev3Provider on SimBrick", () => {
     const r = await pairMove(ev3, deg, deg, 50);
     const [x, y] = (await sim.read("sim.world", ["pose"]))[0]!.value as number[];
     expect(r.reason).toBe("completed");
-    const travelled = brick.tacho("B") / DEG_PER_CM; // the tacho includes the coasting between operations
+    // the body is where its axle's centre is: the mean of both wheels, which a brake from coasting stops a degree or
+    // two apart; the tachos include the coasting between operations
+    const travelled = (brick.tacho("B") + brick.tacho("C")) / 2 / DEG_PER_CM;
     expect(x).toBeCloseTo(43 + travelled, 1);
     expect(y).toBe(25);
     // The odometer counts every centimetre rolled, including a small overshoot and the correction back.
