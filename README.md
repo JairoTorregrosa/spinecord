@@ -76,4 +76,4 @@ Say to your coding agent: "spinecord does not work. Run its doctor and fix it."
 
 Everything else is written for coding agents and developers: the [manual](docs/manual.md), [`AGENTS.md`](AGENTS.md), [`CONTRACT.md`](CONTRACT.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-MIT license. The 3D parts come from the LDraw library, CC BY 4.0 ([attribution](apps/twin-view/meshes/ATTRIBUTION.md)).
+MIT license. The 3D parts come from the LDraw library, CC BY 4.0 ([attribution](apps/twin-view/meshes/ATTRIBUTION.md)). Third-party code and its licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
