@@ -78,6 +78,7 @@ export class MockProvider implements Provider {
   private readonly gyro: MockOptions["gyro"];
   private readonly rotateMs: number;
   private readonly running = new Map<string, AbortController>(); // the moving operation of each device
+  private readonly live = new Set<() => void>(); // brings the shafts of a running operation up to now
   private offline = false;
   private specs: DeviceSpec[];
   private readonly changed = new Set<() => void>();
@@ -381,6 +382,7 @@ export class MockProvider implements Provider {
     if (!spec) throw refuse("unknown_device", `no device ${device}`);
     for (const c of channels ?? [])
       if (!spec.channels.some((x) => x.name === c)) throw refuse("unknown_channel", `${device} has no channel ${c}`);
+    for (const update of this.live) update();
     const got = (channels ?? spec.channels.filter((c) => c.active !== false).map((c) => c.name)).map(
       (channel): Reading => {
         if (spec.channels.find((c) => c.name === channel)?.active === false) {
@@ -483,8 +485,12 @@ export class MockProvider implements Provider {
         limited = !signal.aborted;
         return limited ? ("timeout" as const) : ("preempted" as const);
       }
+      const done = () => (ms > 0 ? Math.min(1, (this.clock.now() - t0) / ms) : 1);
+      const live = () => apply(done());
+      this.live.add(live); // a reading taken meanwhile shows the shafts where they are
       await this.clock.sleep(Math.min(ms, opMs), signal);
-      const f = ms > 0 ? Math.min(1, (this.clock.now() - t0) / ms) : 1;
+      this.live.delete(live);
+      const f = done();
       apply(f);
       limited = !signal.aborted && f < 1;
       return signal.aborted ? ("preempted" as const) : limited ? ("timeout" as const) : ("completed" as const);
