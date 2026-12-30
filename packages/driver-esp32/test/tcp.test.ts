@@ -240,26 +240,26 @@ test("a board whose watchdog fired says so, and the message blames this computer
 });
 
 test("a board that comes back with a device that changed is announced, and one that comes back the same is not", async () => {
-  const errors = [{}, {}, { error: "loose wire" }];
+  const resolutions = [18, 18, 9];
   let links = 0;
   const { provider } = await board((m, _say, socket) => void (m.op === "command" && socket.destroy()), {
     hello: (m) => {
-      const left = { name: "left", kind: "motor", ...errors[links++] };
+      const left = { name: "left", kind: "motor", resolution_deg: resolutions[links++], signed: false };
       return { id: m.id, ok: true, result: { ...READY, devices: [left] } };
     },
   });
   let changes = 0;
   provider.onDevicesChanged(() => void changes++);
-  const seen: [boolean, number][] = [];
-  for (const _ of errors) {
+  const seen: [number | undefined, number][] = [];
+  for (const _ of resolutions) {
     const [left] = await provider.devices();
-    seen.push([left!.description.includes("loose wire"), changes]);
+    seen.push([left!.channels[0]!.resolution, changes]);
     await failure(run(provider));
   }
   expect(seen).toEqual([
-    [false, 0],
-    [false, 0],
-    [true, 1],
+    [18, 0],
+    [18, 0],
+    [9, 1],
   ]);
 });
 
