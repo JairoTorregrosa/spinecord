@@ -28,8 +28,8 @@ class Wheel {
   void start(int dir, uint64_t now);
   /** One control step at `speed` deg/s (above 0) toward the direction of start(). */
   void run(float speed, uint64_t now);
-  /** No count forward in the time 3 counts should take at that speed, 300 ms at least, the last 150 ms at full power. */
-  bool stalledAt(float speed, uint64_t now) const;
+  /** Driven with all the power for 150 ms, and no count forward for 300 ms. */
+  bool blocked(uint64_t now) const;
   /** Time since the wheel last turned, as far as its encoder can tell: counted, driven, or left to coast. */
   uint64_t quietUs(uint64_t now) const { return since(last_us_ > turning_us_ ? last_us_ : turning_us_, now); }
 
@@ -44,10 +44,10 @@ class Wheel {
 
   const MotorConfig* config = nullptr;
   bool stalled = false;  // how the last command ended
+  void stalledNow() { stalled = true, asked_ = 0; }
 
  private:
   void set(Out out, float duty);
-  double countsUs(double counts, float speed) const;
   Hal* hal_ = nullptr;
   int index_ = 0;
   Out out_ = Out::Coast;
@@ -60,7 +60,9 @@ class Wheel {
   int32_t ref_count_ = 0;
   uint64_t ref_us_ = 0, period_us_ = 0;
   float speed_ = 0, integral_ = 0, push_ = 0;  // percent, the last two
-  uint64_t full_us_ = 0;                       // since when all the power is on, 0 when it is not
+  double asked_ = 0;         // degrees it should have turned since its last count
+  uint64_t overdue_us_ = 0;  // when that became too much, 0 before
+  uint64_t full_us_ = 0;     // since when all the power is on, 0 when it is not
 };
 
 class Gyro {

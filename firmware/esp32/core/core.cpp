@@ -703,7 +703,7 @@ void Core::settle(Motion& m, Reason reason, bool brake, uint64_t now) {
     Wheel& w = wheel_[m.wheel[i]];
     if (brake) w.brake();
     else w.coast();
-    if (reason == Reason::Stalled) w.stalled = true;
+    if (reason == Reason::Stalled) w.stalledNow();
   }
   m.reason = reason;
   m.phase = Phase::Settling;
@@ -820,7 +820,7 @@ void Core::control(Motion& m, uint64_t now) {
     }
   }
   for (int i = 0; i < m.n; i++)
-    if (!m.arrived[i] && wheel_[m.wheel[i]].stalledAt(want[i], now)) return settle(m, Reason::Stalled, false, now);
+    if (!m.arrived[i] && wheel_[m.wheel[i]].blocked(now)) return settle(m, Reason::Stalled, false, now);
   for (int i = 0; i < m.n; i++)
     if (!m.arrived[i]) wheel_[m.wheel[i]].run(want[i], now);
 }

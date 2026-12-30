@@ -209,6 +209,9 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
     });
   });
 
+  const beats = (n: number): Step[] =>
+    Array.from({ length: n }, (): Step[] => [{ advance_ms: 500 }, { send: { op: "hb" } }]).flat();
+
   test("a motor that needs 35 % of its power to turn arrives at every speed", async () => {
     for (const speed_pct of [10, 15, 20, 25, 40])
       await after(
@@ -239,6 +242,69 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         ],
       );
     }
+  });
+
+  test("no free wheel of an arc is taken for a stalled one", async () => {
+    for (const radius_cm of [8, 12, 20, 40])
+      for (const angle_deg of [30, 180])
+        for (const speed_pct of [10, 20, 60])
+          for (const dead_duty_pct of [15, 35])
+            for (const way of [1, -1]) {
+              // the wheels of the example: 6.5 cm, 13.8 cm apart
+              const [inner, outer] = [-6.9, 6.9].map((side) => (way * (radius_cm + side) * angle_deg) / 3.25);
+              await run({
+                name: `radius ${radius_cm} cm, ${way * angle_deg} deg, ${speed_pct} %, dead under ${dead_duty_pct} %`,
+                config: blind,
+                steps: [
+                  ...hello,
+                  { expect: { id: 1, ok: true } },
+                  { world: { dead_duty_pct } },
+                  {
+                    send: {
+                      op: "command",
+                      id: 2,
+                      device: "pair",
+                      command: "run_pair",
+                      args: { left_deg: inner!, right_deg: outer!, speed_pct },
+                    },
+                  },
+                  ...beats(7),
+                  // `completed`, or `timeout` for the longest ones
+                  { expect: { id: 2, ok: true } },
+                  { send: { op: "read", id: 3, device: "left", channels: ["stalled"] } },
+                  { expect: { id: 3, result: { readings: [{ value: false }] } } },
+                  { send: { op: "read", id: 4, device: "right", channels: ["stalled"] } },
+                  { expect: { id: 4, result: { readings: [{ value: false }] } } },
+                ],
+              });
+            }
+  });
+
+  test("a blocked wheel too slow for one motion is found out in the next", () => {
+    const arc = (id: number): Step => ({
+      send: {
+        op: "command",
+        id,
+        device: "pair",
+        command: "run_pair",
+        args: { left_deg: 40, right_deg: 600, speed_pct: 8 },
+      },
+    });
+    return run({
+      name: "slow and blocked",
+      config: blind,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { block: "left" } },
+        arc(2),
+        ...beats(7),
+        { expect: { id: 2, result: { reason: "timeout", measured: { left_deg: 0 } } } },
+        arc(3),
+        ...beats(3),
+        { expect: { id: 3, result: { reason: "stalled", ms: { min: 300, max: 1500 } } } },
+      ],
+    });
   });
 
   test("a wheel that somebody keeps turning bounds the reversing brake to 200 ms and the stop to 800 ms", () => {
@@ -278,9 +344,6 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
     { send: { op: "read", id, device: "gyro", channels: ["angle_deg"] } },
     { expect: { id, result: { readings: [{ value }] } } },
   ];
-  const beats = (n: number): Step[] =>
-    Array.from({ length: n }, (): Step[] => [{ advance_ms: 500 }, { send: { op: "hb" } }]).flat();
-
   test("a slow turn of a robot whose wheels are still is a turn, not a bias", () =>
     run({
       name: "turntable",
