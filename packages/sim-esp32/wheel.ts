@@ -8,6 +8,13 @@ const INTEGRAL_MAX = 60; // percent
 const FEEDBACK_AFTER_US = 150_000; // the speed control waits for the motor's own rise
 const SPEED_WINDOW_US = 20_000;
 const STALL_MIN_US = 300_000;
+// A wheel whose count is overdue gets more and more power, whatever it needs to break loose; it has stalled when all of
+// it did not help.
+const OVERDUE_COUNTS = 1.5; // asked for and not seen
+const OVERDUE_US = 100_000; // and this much later
+const PUSH_US = 200_000; // from the power it had to all of it
+const FULL_POWER_US = 150_000; // all of it, before the wheel counts as stalled
+const KEEP_PUSH = 1 / 3; // of the push stays when the wheel moves: some of it was needed
 const SPEED_ZERO_US = 200_000;
 const COASTING_US = 300_000;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -33,7 +40,11 @@ export class Wheel {
   private turning_us = 0;
   private ref: { count: number; us: number } | null = null;
   private period_us = 0;
-  private integral = 0;
+  private integral = 0; // percent
+  private push = 0; // percent
+  private asked = 0; // degrees it should have turned since its last count
+  private overdue_us = 0; // when that became too much, 0 before
+  private full_us = 0; // since when all the power is on, 0 when it is not
 
   constructor(
     readonly name: string,
@@ -80,10 +91,13 @@ export class Wheel {
   }
   /** Starts driving toward `dir`: the speed control and the stall clock start over. */
   start(dir: 1 | -1, now: number): void {
+    // a slow wheel that is blocked is found out over several short motions
+    if (dir !== this.direction) this.asked = 0;
     this.direction = dir;
     this.start_us = this.best_us = now;
     this.best = this.count;
-    this.integral = 0;
+    this.integral = this.push = 0;
+    this.full_us = this.overdue_us = 0;
   }
   sense(now: number): void {
     const e = this.hal.encoder(this.index);
@@ -106,6 +120,9 @@ export class Wheel {
       if ((this.count - this.best) * this.direction > 0) {
         this.best = this.count;
         this.best_us = now;
+        this.integral = Math.min(this.integral + this.push * KEEP_PUSH, INTEGRAL_MAX);
+        this.push = this.asked = 0;
+        this.overdue_us = 0;
       }
     }
     const idle = Math.max(0, now - this.last_us);
@@ -131,10 +148,22 @@ export class Wheel {
       const error = (speed - this.speed * this.direction) / this.rated;
       this.integral = clamp(this.integral + (error * 100 * dt) / INTEGRAL_S, -INTEGRAL_MAX, INTEGRAL_MAX);
     }
-    this.set("drive", clamp(Math.max(this.min_duty, (speed / this.rated) * 100) + this.integral, 0, 100));
+    const power = clamp(Math.max(this.min_duty, (speed / this.rated) * 100) + this.integral, 0, 100);
+    // what it was asked to do since its last count, not its speed at this instant: that one changes all the time
+    this.asked += speed * dt;
+    if (this.overdue_us === 0 && this.asked >= OVERDUE_COUNTS * this.resolution) this.overdue_us = now + OVERDUE_US;
+    const late = this.overdue_us === 0 ? 0 : Math.max(0, now - this.overdue_us);
+    this.push = (100 - power) * Math.min(late / PUSH_US, 1);
+    if (power + this.push < 100) this.full_us = 0;
+    else if (this.full_us === 0) this.full_us = now;
+    this.set("drive", power + this.push);
   }
-  /** No count forward in the time 3 counts should take at that speed, 300 ms at least. */
-  stalledAt(speed: number, now: number): boolean {
-    return Math.max(0, now - this.best_us) > Math.max(STALL_MIN_US, ((3 * this.resolution) / speed) * 1e6);
+  /** Driven with all the power for 150 ms, and no count forward for 300 ms. */
+  blocked(now: number): boolean {
+    return this.full_us !== 0 && now - this.full_us > FULL_POWER_US && now - this.best_us > STALL_MIN_US;
+  }
+  stalledNow(): void {
+    this.stalled = true;
+    this.asked = 0;
   }
 }

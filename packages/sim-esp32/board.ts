@@ -84,7 +84,7 @@ const num = (v: number) => (Number.isFinite(v) ? round(v * 100) / 100 + 0 : null
 const whole = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const depth = (v: unknown): number =>
   typeof v === "object" && v !== null ? 1 + Math.max(0, ...Object.values(v).map(depth)) : 0;
-const NO_ECHO_PIN = "the echo pin never rises: check the sensor's power and wiring";
+const DEAD_ECHO = "the echo pin does not move: check the sensor's power and wiring";
 const BAD_CHANNELS: Bad = {
   ok: false,
   code: "invalid_argument",
@@ -190,6 +190,10 @@ export class Board {
     const conn = this.active;
     if (conn < 0) return;
     this.preemptAll();
+    // a stop from the cable, which stays, gets its answer when the wheels are still
+    const over = conn === SERIAL ? [] : this.stops.filter((s) => s.conn === conn);
+    this.stops = this.stops.filter((s) => !over.includes(s));
+    for (const s of over) this.ok(s.conn, s.id, { motors_stopped: this.quiet(STOP_QUIET_US) });
     if (lastEvent) this.say(conn, { ev: lastEvent });
     this.active = -1;
     this.state = "idle";
@@ -197,14 +201,13 @@ export class Board {
     else if (this.conns[conn]!.link === "active")
       Object.assign(this.conns[conn]!, { link: "await_hello", since_us: this.now });
   }
-  /** Brakes, and answers every command and stop at once. */
+  /** Brakes, and answers every command at once. */
   private preemptAll(): void {
     for (const w of this.wheels) w.brake();
     for (const m of this.motions.splice(0)) {
       if (m.phase !== "settling") m.reason = "preempted";
       this.finish(m);
     }
-    for (const s of this.stops.splice(0)) this.ok(s.conn, s.id, { motors_stopped: this.quiet(STOP_QUIET_US) });
   }
   /** Somebody put the robot elsewhere: what ran ends, and positions and angles start at 0. The session goes on. */
   replaced(): void {
@@ -364,7 +367,6 @@ export class Board {
     this.sonar = this.sensors.map(() => null);
     this.buttons = this.sensors.map(() => ({ level: false, differs: 0 }));
     this.pinging = -1;
-    this.ping_us = now;
   }
   private sensorsReady(): boolean {
     return this.sensors.every(
@@ -396,7 +398,7 @@ export class Board {
       devices.push({
         name,
         kind: KIND_OF[s.type],
-        ...(dead ? { error: NO_ECHO_PIN } : {}),
+        ...(dead ? { error: DEAD_ECHO } : {}),
         ...(absent ? { error: `no MPU6050 answers at address 0x${address}` } : {}),
       });
     });
@@ -450,9 +452,9 @@ export class Board {
         return { value: num(this.pair![channel === "left_deg" ? 0 : 1].position()) };
       case "ultrasonic": {
         const echo = this.sonar[i];
-        if (!echo || echo.kind === "dead") return none(NO_ECHO_PIN);
+        if (!echo || echo.kind === "dead") return none(DEAD_ECHO);
         const cm = echo.kind === "pulse" ? echo.width_us / 58 : Infinity;
-        return cm > 400 ? { ...none("no echo within 400 cm"), absent: true } : { value: num(Math.max(2, cm)) };
+        return cm > 400 ? { ...none("no echo from 400 cm or nearer"), absent: true } : { value: num(Math.max(2, cm)) };
       }
       case "gyro": {
         const g = this.gyros.get(i)!;
@@ -650,7 +652,7 @@ export class Board {
     for (const w of m.wheels) {
       if (brake) w.brake();
       else w.coast();
-      if (reason === "stalled") w.stalled = true;
+      if (reason === "stalled") w.stalledNow();
     }
     m.reason = reason;
     m.phase = "settling";
@@ -669,7 +671,8 @@ export class Board {
     if (m.phase !== "settling") return;
     const age = now - m.settle_us;
     let over = quiet || age >= SETTLE_MAX_US;
-    if (m.kind === "rotate") {
+    // a stop wants the wheels still, not the heading
+    if (m.kind === "rotate" && !this.stops.length) {
       const g = this.heading!;
       if (g.silent(now)) m.reason = "sensor_lost";
       if (Math.abs(g.rate) >= TURN_CALM_RATE) m.calm_us = now;
@@ -747,7 +750,7 @@ export class Board {
         want[i]! += clamp(i === 0 ? -lean : lean, -most, most);
       }
     }
-    if (m.wheels.some((w, i) => !m.arrived[i] && w.stalledAt(want[i]!, now))) return this.settle(m, "stalled", false);
+    if (m.wheels.some((w, i) => !m.arrived[i] && w.blocked(now))) return this.settle(m, "stalled", false);
     m.wheels.forEach((w, i) => {
       if (!m.arrived[i]) w.run(want[i]!, now);
     });
@@ -852,7 +855,8 @@ export class Board {
     const { now } = this;
     if (this.config) this.sense();
     for (const m of [...this.motions]) this.advance(m);
-    for (const s of [...this.stops]) {
+    // the commands a stop ended are answered before it
+    for (const s of this.motions.length ? [] : [...this.stops]) {
       if (!this.stops.includes(s)) continue; // answered when the session ended
       const quiet = this.quiet(STOP_QUIET_US);
       if (!quiet && now - s.since_us < STOP_MAX_US) continue;
