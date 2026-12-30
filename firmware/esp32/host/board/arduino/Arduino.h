@@ -112,9 +112,8 @@ inline bool ledcWrite(uint8_t pin, uint32_t duty) {
   return true;
 }
 
-struct arduino_panic_info_t;
 inline void set_arduino_panic_handler(void (*handler)(arduino_panic_info_t*, void*), void*) {
-  sim::panic = reinterpret_cast<void (*)(void*, void*)>(handler);
+  sim::panic = handler;
 }
 
 class SimSerial {

@@ -15,6 +15,8 @@
 #include <thread>
 #include <vector>
 
+struct arduino_panic_info_t;
+
 namespace sim {
 
 [[noreturn]] inline void fatal(const std::string& why) {
@@ -144,7 +146,7 @@ struct Watchdog {
   uint64_t fed = 0, longest = 0;
 };
 inline Watchdog watchdog;
-inline void (*panic)(void*, void*) = nullptr;
+inline void (*panic)(arduino_panic_info_t*, void*) = nullptr;
 inline bool logs = true;
 
 }  // namespace sim
