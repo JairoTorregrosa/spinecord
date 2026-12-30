@@ -44,7 +44,14 @@ const twin: FamilyTwin = {
     const no = (field: string, why: string) => {
       throw new Error(`${where}: twin.${field} ${why}: remove it`);
     };
-    if (t[ESP32] !== undefined) no(ESP32, "has nothing to say: this twin has what `hardware` wires");
+    const own = t[ESP32];
+    if (own !== undefined) {
+      const dead = isObj(own) && Object.keys(own).join() === "dead_duty_pct" ? own.dead_duty_pct : undefined;
+      if (typeof dead !== "number" || !(dead >= 0 && dead <= 100))
+        throw new Error(
+          `${where}: twin.${ESP32} must be {dead_duty_pct}, the power under which the motors really do not turn (0 to 100); what is wired is in hardware`,
+        );
+    }
     if (t.view !== undefined) no("view", "is how the 3D page draws a robot, and it has no body for this family");
     const drive = isObj(t.drive) ? t.drive : {};
     for (const k of ["mass_g", "grip", "tread"])
@@ -61,7 +68,14 @@ const twin: FamilyTwin = {
   },
   build(s, time = { now: () => performance.now(), sleep: (ms) => realClock.sleep(ms) }) {
     const robot = s.robot as Esp32RobotFile;
-    const sim = new SimEsp32({ world: new World(parseWorld(s.world), s.seed), robot, drive: s.build?.drive, ...time });
+    const { dead_duty_pct } = (s.build?.[ESP32] ?? {}) as { dead_duty_pct?: number };
+    const sim = new SimEsp32({
+      world: new World(parseWorld(s.world), s.seed),
+      robot,
+      drive: s.build?.drive,
+      dead_duty_pct,
+      ...time,
+    });
     return {
       host: sim,
       providers: [

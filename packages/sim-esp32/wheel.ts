@@ -15,6 +15,7 @@ const OVERDUE_US = 100_000; // and this much later
 const PUSH_MIN = 60; // percent: the limit, unless the config allows or asks for more
 const PUSH_US = 200_000; // from the power it had to the limit
 const PUSHED_US = 150_000; // at the limit, before the wheel counts as stalled
+const PUSH_EVERY_US = 5_000_000; // one push each way in this time, until the wheel counts
 const KEEP_PUSH = 1 / 3; // of the push stays when the wheel moves: some of it was needed
 const SPEED_ZERO_US = 200_000;
 const COASTING_US = 300_000;
@@ -45,10 +46,11 @@ export class Wheel {
   private push = 0; // percent
   private asked = 0; // degrees it should have turned since its last count
   private overdue_us = 0; // when that became too much, 0 before
-  private pushed_us = 0; // since when it has all the power it may get without a count, 0 when it has not
+  private full_us = 0; // since when it has all the power it may get without a count, 0 when it has not
   private readonly push_max: number; // that power, percent
   private counted = false; // forward, since start()
-  private given_up = false; // pushed for nothing: not again before it counts
+  private pushing = false; // since push_us of this direction
+  private readonly push_us: { [direction: number]: number } = { 1: 0, [-1]: 0 }; // when it was last pushed, 0 when it has counted since
 
   constructor(
     readonly name: string,
@@ -103,8 +105,8 @@ export class Wheel {
     this.start_us = this.best_us = now;
     this.best = this.count;
     this.integral = this.push = 0;
-    this.pushed_us = this.overdue_us = 0;
-    this.counted = false;
+    this.full_us = this.overdue_us = 0;
+    this.counted = this.pushing = false;
   }
   sense(now: number): void {
     const e = this.hal.encoder(this.index);
@@ -129,9 +131,10 @@ export class Wheel {
         this.best_us = now;
         this.integral = Math.min(this.integral + this.push * KEEP_PUSH, INTEGRAL_MAX);
         this.push = this.asked = 0;
-        this.overdue_us = this.pushed_us = 0;
+        this.overdue_us = this.full_us = 0;
+        this.push_us[1] = this.push_us[-1] = 0;
         this.counted = true;
-        this.given_up = false;
+        this.pushing = false;
       }
     }
     const idle = Math.max(0, now - this.last_us);
@@ -159,28 +162,32 @@ export class Wheel {
     }
     const feedforward = Math.max(this.min_duty, (speed / this.rated) * 100);
     const overdue = this.overdue_us !== 0 && now > this.overdue_us;
-    // without a count, no more than the limit; and after a stall, no more than the speed takes
+    // without a count no more than the limit, and that only once in a while: else no more than the speed takes
+    const last = this.push_us[this.direction]!;
+    const may = this.pushing || last === 0 || now - last >= PUSH_EVERY_US;
+    if (overdue && may && !this.pushing) {
+      this.pushing = true;
+      this.push_us[this.direction] = now;
+    }
     let limit = 100;
-    if (!this.counted || overdue) limit = this.given_up ? Math.min(feedforward, this.push_max) : this.push_max;
+    if (!this.counted || overdue) limit = may ? this.push_max : Math.min(feedforward, this.push_max);
     const power = clamp(feedforward + this.integral, 0, limit);
     // what it was asked to do since its last count, not its speed at this instant: that one changes all the time
     this.asked += speed * dt;
     if (this.overdue_us === 0 && this.asked >= OVERDUE_COUNTS * this.resolution) this.overdue_us = now + OVERDUE_US;
-    const ramp = overdue ? Math.min((now - this.overdue_us) / PUSH_US, 1) : 0;
+    const since = this.pushing ? this.push_us[this.direction]! : this.overdue_us;
+    const ramp = overdue ? Math.min((now - since) / PUSH_US, 1) : 0;
     this.push = (limit - power) * ramp;
-    if (ramp < 1) this.pushed_us = 0;
-    else if (this.pushed_us === 0) this.pushed_us = now;
+    if (ramp < 1) this.full_us = 0;
+    else if (this.full_us === 0) this.full_us = now;
     this.set("drive", power + this.push);
   }
   /** Pushed with all the power it may get for 150 ms, and no count forward for 300 ms. */
   blocked(now: number): boolean {
-    return this.pushed_us !== 0 && now - this.pushed_us > PUSHED_US && now - this.best_us > STALL_MIN_US;
+    return this.full_us !== 0 && now - this.full_us > PUSHED_US && now - this.best_us > STALL_MIN_US;
   }
-  /** To be called before the wheel is switched off. */
-  stalledNow(now: number): void {
+  stalledNow(): void {
     this.stalled = true;
-    // the other wheel of the pair too, when it was overdue: two encoders can lose their wire together
-    if (this.out === "drive" && this.overdue_us !== 0 && now > this.overdue_us) this.given_up = true;
     this.asked = 0;
   }
 }

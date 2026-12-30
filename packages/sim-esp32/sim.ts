@@ -33,6 +33,8 @@ export interface SimEsp32Options {
   robot: Pick<Esp32RobotFile, "hardware" | "pair" | "profile">;
   /** What the drivetrain physically is, where the profile believes something else. */
   drive?: Pick<PhysicalDrive, "wheel_diameter_cm" | "axle_track_cm" | "turn_scrub">;
+  /** The power under which its motors really do not turn, percent. Default: each one's min_duty_pct. */
+  dead_duty_pct?: number;
   /** What the board was provisioned with. Default: one made here, so that a twin never asks anybody for a token. */
   token?: string;
   now(): number;
@@ -104,7 +106,7 @@ export class SimEsp32 implements WorldHost {
     const nature = (m: MotorHardware): MotorNature => ({
       ...GEAR_MOTOR,
       rated_deg_s: m.rated_deg_s,
-      dead_pct: m.min_duty_pct ?? DEFAULT_MIN_DUTY_PCT,
+      dead_pct: o.dead_duty_pct ?? m.min_duty_pct ?? DEFAULT_MIN_DUTY_PCT,
     });
     this.robot = new Robot(this.body, nature, true);
     const { battery } = o.robot.hardware;

@@ -125,6 +125,18 @@ test("a wall holds the wheels: stalled, and the distance sensor reads 2 cm or cl
   expect(await read(r, "pair", "left_deg")).toBeLessThan(500);
 });
 
+test("motors that need more power than the file says still get the robot away from a wall it drove into", async () => {
+  for (const speed_pct of [15, 20, 30]) {
+    const world = new World(floor({ boxes: [{ id: "wall", x: 1030, y: 900, w: 10, h: 200 }] as any }), 1);
+    const r = onSim({ world, dead_duty_pct: 35 });
+    await r.provider.devices();
+    expect((await forward(r, 1440, speed_pct)).reason).toBe("stalled");
+    const { x } = r.sim.world.pose;
+    expect((await forward(r, -180, speed_pct)).reason).toBe("completed");
+    expect(x - r.sim.world.pose.x).toBeGreaterThan(8);
+  }
+});
+
 test("distances come from the world, and nothing in 400 cm is absent and says why", async () => {
   const r = onSim();
   const [far] = await r.provider.read("esp32.front");

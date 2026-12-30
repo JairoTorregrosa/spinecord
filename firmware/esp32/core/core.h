@@ -44,8 +44,7 @@ class Wheel {
 
   const MotorConfig* config = nullptr;
   bool stalled = false;  // how the last command ended
-  /** To be called before the wheel is switched off. */
-  void stalledNow(uint64_t now);
+  void stalledNow() { stalled = true, asked_ = 0; }
 
  private:
   void set(Out out, float duty);
@@ -63,10 +62,11 @@ class Wheel {
   float speed_ = 0, integral_ = 0, push_ = 0;  // percent, the last two
   double asked_ = 0;         // degrees it should have turned since its last count
   uint64_t overdue_us_ = 0;  // when that became too much, 0 before
-  uint64_t pushed_us_ = 0;   // since when it has all the power it may get without a count, 0 when it has not
+  uint64_t full_us_ = 0;     // since when it has all the power it may get without a count, 0 when it has not
   float push_max_ = 0;       // that power, percent
   bool counted_ = false;     // forward, since start()
-  bool given_up_ = false;    // pushed for nothing: not again before it counts
+  bool pushing_ = false;     // since push_us_ of this direction
+  uint64_t push_us_[2] = {0, 0};  // when it was last pushed backward and forward, 0 when it has counted since
 };
 
 class Gyro {

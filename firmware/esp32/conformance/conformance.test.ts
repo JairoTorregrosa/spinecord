@@ -333,7 +333,7 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
       ]);
   });
 
-  test("a robot whose encoder lost its wire turns less than 45 degrees, and not again with each new try", () => {
+  test("a robot whose encoder lost its wire turns less than 45 degrees, and again only 5 s later", () => {
     const attempt = (id: number): Step[] => [
       { send: { op: "command", id, ...runPair(720, 20) } },
       ...beats(2),
@@ -349,8 +349,11 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         { world: { unplugged: "right" } },
         ...attempt(2),
         ...read(3, "gyro", "angle_deg", { min: 10, max: 45 }),
-        ...[5, 6, 7, 8, 9].flatMap(attempt),
-        ...read(10, "gyro", "angle_deg", { min: 10, max: 45 }),
+        ...[4, 5].flatMap(attempt), // 1.5 and 3 s after it
+        ...read(6, "gyro", "angle_deg", { min: 10, max: 45 }),
+        ...beats(2),
+        ...attempt(7), // 5.5 s
+        ...read(8, "gyro", "angle_deg", { min: 46, max: 90 }),
       ],
     });
   });
@@ -397,7 +400,7 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         },
         ...beats(2),
         { expect: { id: 3, result: { reason: "completed" } } },
-        // and the other one is not, before it counts: this motor's min_duty_pct is wrong
+        // and the other one is not: it was, less than 5 s ago
         {
           send: { op: "command", id: 4, device: "left", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } },
         },
@@ -406,40 +409,40 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
       ],
     }));
 
-  test("nor is a wheel given up that stood still by command while the other one stalled", () =>
-    run({
-      name: "pivot",
-      config: car,
-      steps: [
-        ...hello,
-        { expect: { id: 1, ok: true } },
-        { world: { dead_duty_pct: 35 } },
-        // stopped while it is being pushed
-        { send: { op: "command", id: 2, device: "right", command: "run_time", args: { ms: 1000, speed_pct: 10 } } },
-        { advance_ms: 360 },
-        { send: { op: "stop", id: 3 } },
-        { advance_ms: 100 },
-        { expect: { id: 2, result: { measured: { degrees: 0 } } } },
-        { expect: { id: 3 } },
-        { world: { block: "left" } },
-        {
-          send: {
-            op: "command",
-            id: 4,
-            device: "pair",
-            command: "run_pair",
-            args: { left_deg: 360, right_deg: 0, speed_pct: 20 },
-          },
-        },
-        ...beats(2),
-        { expect: { id: 4, result: { reason: "stalled" } } },
-        {
-          send: { op: "command", id: 5, device: "right", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } },
-        },
-        ...beats(2),
-        { expect: { id: 5, result: { reason: "completed" } } },
-      ],
-    }));
+  test("a robot held once drives back at once, and forward again within 5 s, whatever its motors need to start", async () => {
+    // min_duty_pct is its default, 15
+    for (const dead_duty_pct of [18, 25, 35, 45])
+      for (const speed_pct of [10, 15, 20, 30, 40]) {
+        const go = (id: number, deg: number, reads: Json, seconds: number): Step[] => [
+          { send: { op: "command", id, ...runPair(deg, speed_pct) } },
+          ...beats(2 * seconds),
+          { expect: { id, result: reads as Fields } },
+        ];
+        const moved = (sign: 1 | -1, reason?: string): Json => ({
+          ...(reason ? { reason } : {}), // the slowest reach their time bound first
+          measured: { left_deg: sign > 0 ? { min: 180, max: 360 } : { min: -360, max: -180 } },
+        });
+        const blocked = { reason: "stalled", measured: { left_deg: 0, right_deg: 0 } };
+        await run({
+          name: `turns with ${dead_duty_pct} %, asked ${speed_pct} %`,
+          config: withMotors(40, 15),
+          steps: [
+            ...hello,
+            { expect: { id: 1, ok: true } },
+            { world: { dead_duty_pct, block: "both" } },
+            ...go(2, 360, blocked, 1),
+            { world: { block: null } },
+            ...go(3, -360, moved(-1), 4),
+            { world: { block: "both" } },
+            ...go(4, -360, blocked, 1),
+            // the jam is gone, and nothing says so: the wheel is pushed again 5 s after the last time
+            { world: { block: null } },
+            ...beats(8),
+            ...go(5, -360, moved(-1), 4),
+          ],
+        });
+      }
+  });
 
   test("a blocked wheel is off when PROTOCOL.md says, 40 ms of settling included", async () => {
     for (const speed_pct of [5, 10, 30, 60, 100]) {
