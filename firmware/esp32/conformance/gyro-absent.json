@@ -1,0 +1,204 @@
+{
+  "name": "gyro-absent",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "world": {
+        "gyro": "absent"
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "devices": [
+            {
+              "name": "left",
+              "kind": "motor",
+              "resolution_deg": 18,
+              "signed": false
+            },
+            {
+              "name": "right",
+              "kind": "motor",
+              "resolution_deg": 18,
+              "signed": false
+            },
+            {
+              "name": "pair",
+              "rotate": {
+                "missing": true
+              }
+            },
+            {
+              "name": "front",
+              "kind": "ultrasonic",
+              "error": {
+                "missing": true
+              }
+            },
+            {
+              "name": "gyro",
+              "kind": "gyro",
+              "error": {
+                "contains": "0x68"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 2,
+        "device": "gyro"
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "angle_deg",
+              "value": null,
+              "error": {
+                "any": true
+              }
+            },
+            {
+              "channel": "rate_deg_s",
+              "value": null,
+              "error": {
+                "any": true
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 3,
+        "device": "pair",
+        "command": "rotate",
+        "args": {
+          "angle_deg": 90,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": false,
+        "code": "sensor_lost",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 4,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 90,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": {
+              "near": 90,
+              "tol": 18
+            }
+          }
+        }
+      }
+    }
+  ]
+}

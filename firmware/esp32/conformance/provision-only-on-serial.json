@@ -1,0 +1,205 @@
+{
+  "name": "provision-only-on-serial",
+  "transport": "tcp",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config",
+        "mac": "$mac"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 2,
+        "ssid": "example",
+        "password": "example-password",
+        "token": "not-a-secret-test-token",
+        "name": "car"
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": false,
+        "code": "unsupported",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "forget",
+        "id": 3
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": false,
+        "code": "unsupported",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "status",
+        "id": 4
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": false,
+        "code": "unsupported",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "world": {
+        "client": "serial"
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 5,
+        "config": "$config"
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed",
+        "client": "a"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 6,
+        "device": "left",
+        "command": "run_time",
+        "args": {
+          "ms": 500,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "forget",
+        "id": 7
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "advance_ms": 700
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "name": "rotate-time-bound",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 700
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 2,
+        "device": "pair",
+        "command": "rotate",
+        "args": {
+          "angle_deg": 720,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "reason": "timeout",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "angle_deg": {
+              "min": 70,
+              "max": 130
+            },
+            "left_deg": {
+              "min": -290,
+              "max": -120
+            },
+            "right_deg": {
+              "min": 120,
+              "max": 290
+            },
+            "time_limited": true
+          }
+        }
+      }
+    }
+  ]
+}

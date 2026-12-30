@@ -1,0 +1,360 @@
+{
+  "name": "switches-analog-battery",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "bumper": {
+          "type": "digital",
+          "pin": 4,
+          "pull": "up"
+        },
+        "light": {
+          "type": "analog",
+          "pin": 36
+        },
+        "end": {
+          "type": "digital",
+          "pin": 39,
+          "active": "high"
+        }
+      },
+      "battery": {
+        "pin": 32,
+        "ratio": 3,
+        "low_v": 1000
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    }
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "devices": [
+            {
+              "name": "left",
+              "kind": "motor",
+              "resolution_deg": 18,
+              "signed": false
+            },
+            {
+              "name": "right",
+              "kind": "motor",
+              "resolution_deg": 18,
+              "signed": false
+            },
+            {
+              "name": "pair",
+              "kind": "motor_pair",
+              "rotate": {
+                "missing": true
+              }
+            },
+            {
+              "name": "bumper",
+              "kind": "touch"
+            },
+            {
+              "name": "light",
+              "kind": "analog"
+            },
+            {
+              "name": "end",
+              "kind": "touch"
+            },
+            {
+              "name": "battery",
+              "kind": "battery"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 2,
+        "device": "bumper"
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "pressed",
+              "value": false
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 3,
+        "device": "end"
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "pressed",
+              "value": false
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "world": {
+        "pressed": true
+      }
+    },
+    {
+      "advance_ms": 50
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 4,
+        "device": "bumper"
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "pressed",
+              "value": true
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 5,
+        "device": "end"
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "pressed",
+              "value": true
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "world": {
+        "pressed": false
+      }
+    },
+    {
+      "advance_ms": 50
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 6,
+        "device": "bumper"
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "pressed",
+              "value": false
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 7,
+        "device": "light"
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "volts",
+              "value": {
+                "min": 0,
+                "max": 3.3
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 8,
+        "device": "battery"
+      }
+    },
+    {
+      "expect": {
+        "id": 8,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "voltage_v",
+              "value": {
+                "min": 0,
+                "max": 99
+              }
+            },
+            {
+              "channel": "low",
+              "value": true
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 9,
+        "device": "light",
+        "command": "reset",
+        "args": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 9,
+        "ok": false,
+        "code": "unsupported",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 10,
+        "device": "pair",
+        "command": "rotate",
+        "args": {
+          "angle_deg": 90,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 10,
+        "ok": false,
+        "code": "unsupported",
+        "message": {
+          "any": true
+        }
+      }
+    }
+  ]
+}

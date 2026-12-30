@@ -1,0 +1,444 @@
+{
+  "name": "gyro-bias",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "world": {
+        "turn_by_hand_deg": 20
+      }
+    },
+    {
+      "advance_ms": 100
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 2,
+        "device": "left"
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 3,
+        "device": "left",
+        "command": "brake",
+        "args": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 4,
+        "config": "$config"
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "world": {
+        "turn_by_hand_deg": 20
+      }
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "world": {
+        "turn_by_hand_deg": 20
+      }
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "world": {
+        "turn_by_hand_deg": 20
+      }
+    },
+    {
+      "advance_ms": 300
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "warnings": [
+            {
+              "contains": "still"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 5,
+        "device": "gyro"
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "angle_deg",
+              "value": null,
+              "error": {
+                "contains": "still"
+              }
+            },
+            {
+              "channel": "rate_deg_s",
+              "value": null,
+              "error": {
+                "any": true
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 6,
+        "device": "pair",
+        "command": "rotate",
+        "args": {
+          "angle_deg": 90,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": false,
+        "code": "sensor_lost",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "advance_ms": 700
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 7,
+        "device": "gyro"
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "angle_deg",
+              "value": {
+                "near": 0,
+                "tol": 1
+              }
+            },
+            {
+              "channel": "rate_deg_s",
+              "value": {
+                "near": 0,
+                "tol": 0.3
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 500
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 8,
+        "device": "gyro",
+        "channels": ["angle_deg"]
+      }
+    },
+    {
+      "expect": {
+        "id": 8,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "angle_deg",
+              "value": {
+                "near": 0,
+                "tol": 1
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "world": {
+        "turn_by_hand_deg": 45
+      }
+    },
+    {
+      "advance_ms": 500
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 9,
+        "device": "gyro",
+        "channels": ["angle_deg"]
+      }
+    },
+    {
+      "expect": {
+        "id": 9,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "angle_deg",
+              "value": {
+                "near": 45,
+                "tol": 2
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 10,
+        "device": "pair"
+      }
+    },
+    {
+      "expect": {
+        "id": 10,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "left_deg",
+              "value": 0
+            },
+            {
+              "channel": "right_deg",
+              "value": 0
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 11,
+        "device": "gyro",
+        "command": "reset",
+        "args": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 11,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {}
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 12,
+        "device": "gyro",
+        "channels": ["angle_deg"]
+      }
+    },
+    {
+      "expect": {
+        "id": 12,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "angle_deg",
+              "value": {
+                "near": 0,
+                "tol": 0.5
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    }
+  ]
+}

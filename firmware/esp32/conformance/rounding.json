@@ -1,0 +1,376 @@
+{
+  "name": "rounding",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 2,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 26,
+          "speed_pct": 20
+        }
+      }
+    },
+    {
+      "advance_ms": 600
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": 18
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 3,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 28,
+          "speed_pct": 20
+        }
+      }
+    },
+    {
+      "advance_ms": 600
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": 36
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 4,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": -26,
+          "speed_pct": 20
+        }
+      }
+    },
+    {
+      "advance_ms": 600
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": -18
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 5,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 8,
+          "speed_pct": 20
+        }
+      }
+    },
+    {
+      "advance_ms": 600
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": 0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 6,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 0,
+          "speed_pct": 20
+        }
+      }
+    },
+    {
+      "advance_ms": 600
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": 0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 7,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 450,
+          "speed_pct": 20
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 500
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": 450
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 8,
+        "device": "left",
+        "channels": ["position_deg"]
+      }
+    },
+    {
+      "expect": {
+        "id": 8,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "position_deg",
+              "value": 486
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 9,
+        "device": "pair",
+        "command": "run_pair",
+        "args": {
+          "left_deg": 95,
+          "right_deg": 80,
+          "speed_pct": 20
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "expect": {
+        "id": 9,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "left_deg": 90,
+            "right_deg": 72
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 10,
+        "device": "pair",
+        "command": "run_pair",
+        "args": {
+          "left_deg": 5,
+          "right_deg": 36,
+          "speed_pct": 20
+        }
+      }
+    },
+    {
+      "advance_ms": 700
+    },
+    {
+      "expect": {
+        "id": 10,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "left_deg": 0,
+            "right_deg": 36
+          }
+        }
+      }
+    }
+  ]
+}

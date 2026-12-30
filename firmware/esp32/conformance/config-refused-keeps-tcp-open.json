@@ -1,0 +1,169 @@
+{
+  "name": "config-refused-keeps-tcp-open",
+  "transport": "tcp",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "mac": "$mac",
+        "config": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "advance_ms": 4900
+    },
+    {
+      "expect_nothing": true
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 2,
+        "config": "$config",
+        "mac": "$mac"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 3,
+        "device": "front"
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "distance_cm",
+              "value": {
+                "near": 100,
+                "tol": 1
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 4,
+        "mac": "$mac",
+        "config": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "advance_ms": 5100
+    },
+    {
+      "expect": {
+        "id": null,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed"
+      }
+    }
+  ]
+}

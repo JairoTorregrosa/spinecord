@@ -1,0 +1,93 @@
+#include <algorithm>
+#include <cmath>
+
+#include "core.h"
+
+namespace sc {
+namespace {
+constexpr float kIntegralS = 0.4f;           // an error of the rated speed adds full power in this time
+constexpr float kIntegralMax = 60;           // percent
+constexpr uint64_t kFeedbackAfterUs = 150000;  // the speed control waits for the motor's own rise
+constexpr uint64_t kSpeedWindowUs = 20000;
+constexpr double kStallMinUs = 300000;
+constexpr uint64_t kSpeedZeroUs = 200000;
+constexpr uint64_t kCoastingUs = 300000;
+}  // namespace
+
+void Wheel::begin(const MotorConfig* c, int index, Hal* hal, uint64_t now) {
+  *this = Wheel{};
+  config = c;
+  index_ = index;
+  hal_ = hal;
+  tick_us_ = now;
+}
+
+void Wheel::set(Out out, float duty) {
+  out_ = out;
+  duty_ = duty;
+  // slow decay: one input high, the other low for `duty` of the period, so speed follows duty and 0 is a brake
+  float in1 = 0, in2 = 0;
+  if (out == Out::Brake) in1 = in2 = 1;
+  if (out == Out::Drive) in1 = 1, in2 = 1 - duty / 100;
+  if ((dir_ < 0) != config->invert) std::swap(in1, in2);
+  hal_->drive(index_, in1, in2);
+}
+
+void Wheel::start(int dir, uint64_t now) {
+  dir_ = dir;
+  start_us_ = best_us_ = now;
+  best_ = count_;
+  integral_ = 0;
+}
+
+void Wheel::sense(uint64_t now) {
+  const EncoderCount e = hal_->encoder(index_);
+  int32_t moved = e.count - raw_;
+  raw_ = e.count;
+  if (moved != 0) {
+    // a single channel only says that the shaft turned: its direction is the commanded one, or the last one
+    if (!config->quadrature) moved *= dir_;
+    else if (config->invert) moved = -moved;
+    count_ += moved;
+    last_us_ = e.last_us;
+    if (!have_ref_) {
+      have_ref_ = true, ref_count_ = count_, ref_us_ = e.last_us;
+    } else if (e.last_us - ref_us_ >= kSpeedWindowUs) {
+      const int32_t counts = count_ - ref_count_;
+      const float seconds = static_cast<float>(e.last_us - ref_us_) * 1e-6f;
+      speed_ = static_cast<float>(angleOf(counts)) / seconds;
+      period_us_ = (e.last_us - ref_us_) / static_cast<uint64_t>(std::max<int32_t>(1, std::abs(counts)));
+      ref_count_ = count_, ref_us_ = e.last_us;
+    }
+    if ((count_ - best_) * dir_ > 0) best_ = count_, best_us_ = now;
+  }
+  // no count for longer than the last period: the shaft is at most this fast
+  const uint64_t idle = sc::since(last_us_, now);
+  // a wheel that coasts turns on between two counts: only a long silence says that it stopped
+  if (out_ == Out::Drive || (out_ == Out::Coast && last_us_ != 0 && idle < kCoastingUs)) turning_us_ = now;
+  if (have_ref_ && idle > period_us_ && idle > kSpeedWindowUs) {
+    const float most = static_cast<float>(config->resolution()) / (static_cast<float>(idle) * 1e-6f);
+    if (std::fabs(speed_) > most) speed_ = std::copysign(most, speed_);
+  }
+  const uint64_t rest = out_ == Out::Drive ? std::max(kSpeedZeroUs, 2 * period_us_) : std::max<uint64_t>(60000, 2 * period_us_);
+  if (have_ref_ && idle > rest) speed_ = 0, have_ref_ = false, period_us_ = 0;
+}
+
+void Wheel::run(float speed, uint64_t now) {
+  const float dt = std::min(static_cast<float>(now - tick_us_) * 1e-6f, 0.01f);
+  tick_us_ = now;
+  if (now - start_us_ > kFeedbackAfterUs) {
+    const float error = (speed - speed_ * static_cast<float>(dir_)) / config->rated_deg_s;
+    integral_ = std::clamp(integral_ + error * 100 * dt / kIntegralS, -kIntegralMax, kIntegralMax);
+  }
+  const float feedforward = std::max(config->min_duty_pct, speed / config->rated_deg_s * 100);
+  set(Out::Drive, std::clamp(feedforward + integral_, 0.0f, 100.0f));
+}
+
+bool Wheel::stalledAt(float speed, uint64_t now) const {
+  // in floating point: at a speed near 0 three counts take longer than any whole number of microseconds
+  const double three = 3 * config->resolution() / static_cast<double>(speed) * 1e6;
+  return static_cast<double>(sc::since(best_us_, now)) > std::max(kStallMinUs, three);
+}
+
+}  // namespace sc
