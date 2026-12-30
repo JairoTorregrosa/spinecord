@@ -22,6 +22,11 @@ export interface MotorNature extends MotorModel {
   /** Below this power it does not turn: it coasts. */
   dead_pct: number;
 }
+/**
+ * How the small brushed gear motors of these robots answer, ms: the firmware's own plant (firmware/esp32/PROTOCOL.md).
+ * Not measured on a robot; docs/hardware-log.md has the row to run.
+ */
+export const GEAR_MOTOR: MotorModel = { tau_ms: 80, coast_ms: 600, brake_ms: 60, settle: 0 };
 /** What the gyro chip reads at rest, deg/s: any MPU6050 has some, and the board finds it by itself. */
 export const GYRO_BIAS_DEG_S = 1.5;
 /** An MPU6050 filtered at 1 kHz gives a sample this often. */
@@ -46,6 +51,7 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
   /** Whose encoder has lost its wire: the wheel turns, and no edge reaches the board. */
   unplugged: "left" | "right" | "both" | null = null;
   private t = 1_000_000;
+  private looks = 0;
   private config: BoardConfig | null = null;
   private shafts: Shaft[] = [];
   private pings = new Map<number, { at: number; echo: Echo }>();
@@ -59,7 +65,8 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
   ) {
     this.body = body;
   }
-  now = (): number => this.t;
+  /** A clock moves between two looks at it: one that stood at whole milliseconds would hold back every "more than". */
+  now = (): number => this.t + ++this.looks;
 
   begin(config: BoardConfig): void {
     const turns = this.shafts.map((s) => [s.deg, s.speed]); // the discs stay where they are
@@ -141,6 +148,7 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
   /** One millisecond of the motors, the body and the discs. */
   step(): void {
     this.t += MS;
+    this.looks = 0;
     const turned = this.shafts.map((s) => {
       const power = s.in1 - s.in2;
       const how: MotorDrive =

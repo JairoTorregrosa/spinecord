@@ -12,13 +12,8 @@ import { DEFAULT_PUSH_N, Rng, type World } from "../sim-world/world";
 import type { WorldHost } from "../sim-world/world-provider";
 import { Board } from "./board";
 import { MAX_CONNS, SERIAL, type Hal } from "./hal";
-import { Robot, type Body, type MotorNature } from "./robot";
+import { GEAR_MOTOR, Robot, type Body, type MotorNature } from "./robot";
 
-/**
- * How the small brushed gear motors of these robots answer, ms: the firmware's own plant (firmware/esp32/PROTOCOL.md).
- * Not measured on a robot; docs/hardware-log.md has the row to run.
- */
-const GEAR_MOTOR = { tau_ms: 80, coast_ms: 600, brake_ms: 60 };
 /** Noise of an MPU6050's rate behind its 44 Hz filter (0.005 deg/s per root Hz in its datasheet), deg/s. */
 const GYRO_NOISE_DEG_S = 0.05;
 /** How often the board catches up with the clock: while an answer is pending, and else. */
