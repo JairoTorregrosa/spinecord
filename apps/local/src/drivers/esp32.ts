@@ -1,6 +1,6 @@
 // The ESP32 family (CONTRACT §3, `driver: "esp32"`) and the one way to reach it, `--esp32`: a robot whose board runs
 // firmware/esp32, over Wi-Fi. The robot starts offline and is connected in the background, at start and each time the
-// link closes, until a link holds. Its twin is the emulated board of packages/sim-esp32 behind the same provider.
+// link closes, until a link holds; only the first of these links takes the board from another server. Its twin is the emulated board of packages/sim-esp32 behind the same provider.
 import {
   parseAddress,
   parseEsp32File,
@@ -179,6 +179,8 @@ export const esp32: Driver<Esp32Source> = {
     const { robot: file } = s;
     const profile = { ...file.profile, id: s.id };
     const config = boardConfig(file, profile);
+    // a server started now takes the robot from one that drives it; from then on it only takes a robot that is free
+    let taking = true;
     let refused: { until: number; error: RuntimeError } | null = null;
     const link = keepAttached(
       robot,
@@ -190,12 +192,18 @@ export const esp32: Driver<Esp32Source> = {
           config,
           token: s.token,
           roles: profile.roles,
+          takeOver: () => {
+            const first = taking;
+            taking = false;
+            return first;
+          },
           onDown: down,
           onRefused: (error) => (refused = { until: performance.now() + REFUSED_PAUSE_MS, error }),
         });
         return {
           runtime: createRuntime({ profile, providers: [provider, ...c.lent] }),
           onClose: (cb) => void closed.then(cb),
+          taken: () => provider.taken,
           close: () => provider.close(),
         };
       },

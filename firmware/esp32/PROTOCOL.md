@@ -10,7 +10,7 @@ Board → on a TCP connect (on serial: in answer to `{"op":"hi"}`, because seria
 
 On serial `auth` is false and there is no nonce: a cable is physical access. `hi` on serial changes nothing and may come at any time.
 
-Computer → `{"op":"hello","id":1,"mac":"<hex HMAC-SHA256(token, nonce as ASCII)>","config":CONFIG}`, the mac in lower case.
+Computer → `{"op":"hello","id":1,"mac":"<hex HMAC-SHA256(token, nonce as ASCII)>","polite"?:bool,"config":CONFIG}`, the mac in lower case.
 
 - On TCP, any first line but a hello with the right mac (a line that is not JSON and an `hb` included), or no line in 5 s: one error line, code `unauthorized` (`id` null when the line had none), then the board closes. The mac is compared in constant time. After 5 wrong macs with no right one between them, the board closes every new TCP connection at once, without a line, for 10 s. A board without a stored token refuses TCP the same way.
 - On serial there is no mac and no 5 s. Before a hello, `read`, `read_many` and `command` answer `unauthorized`; `hi`, `hb`, `stop`, `provision`, `forget` and `status` are served.
@@ -38,7 +38,7 @@ Reply: `{"id":1,"ok":true,"result":{"proto":1,"fw","name","watchdog_ms":1000,"ma
 
 **The reply comes when the devices can be read:** after the first echo and after each gyro has measured its bias (about half a second at rest), at most 900 ms after the pins are taken. A gyro still without a bias then (somebody is moving the robot) gives a warning, reads as an error, and finds its bias when the robot rests. Until the reply, `read`, `read_many`, `command` and another hello answer `busy`. The 1000 ms watchdog starts at the reply.
 
-One client at a time, serial included. A connection whose hello has the right mac takes over: the board brakes, answers the old client's commands as `preempted`, closes it, waits until the encoders are silent, then answers. A connection that has not said hello changes nothing for the active client. A second hello on one connection reconfigures (brakes first, ends commands as `preempted`). Every hello starts positions and angles at 0 and forgets `stalled`.
+One client at a time, serial included. A connection whose hello has the right mac takes over: the board brakes, answers the old client's commands as `preempted`, sends it `{"ev":"taken_over"}`, closes it, waits until the encoders are silent, then answers. A hello with `"polite":true` does not take over: while another client is active it is answered `busy`, and the board closes the connection; the active client notices nothing. Clients that come back by themselves must be polite, or two of them take the board from each other for ever. A client that is gone without a word leaves its place after the 1000 ms of the watchdog. A connection that has not said hello changes nothing for the active client. A second hello on one connection reconfigures (brakes first, ends commands as `preempted`). Every hello starts positions and angles at 0 and forgets `stalled`.
 
 ## Requests
 

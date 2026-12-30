@@ -2,56 +2,22 @@
   "name": "auth-right-mac-forgives",
   "transport": "tcp",
   "config": {
-    "bounds": {
-      "max_speed_pct": 60,
-      "max_op_ms": 3000
-    },
+    "bounds": { "max_speed_pct": 60, "max_op_ms": 3000 },
     "hardware": {
       "motors": {
-        "left": {
-          "in1": 25,
-          "in2": 26,
-          "encoder": {
-            "pin": 34,
-            "counts_per_rev": 20
-          },
-          "rated_deg_s": 1200
-        },
-        "right": {
-          "in1": 27,
-          "in2": 33,
-          "encoder": {
-            "pin": 35,
-            "counts_per_rev": 20
-          },
-          "rated_deg_s": 1200
-        }
+        "left": { "in1": 25, "in2": 26, "encoder": { "pin": 34, "counts_per_rev": 20 }, "rated_deg_s": 1200 },
+        "right": { "in1": 27, "in2": 33, "encoder": { "pin": 35, "counts_per_rev": 20 }, "rated_deg_s": 1200 }
       },
       "sensors": {
-        "front": {
-          "type": "hc-sr04",
-          "trig": 23,
-          "echo": 32
-        },
-        "gyro": {
-          "type": "mpu6050",
-          "sda": 21,
-          "scl": 22
-        }
+        "front": { "type": "hc-sr04", "trig": 23, "echo": 32 },
+        "gyro": { "type": "mpu6050", "sda": 21, "scl": 22 }
       }
     },
-    "pair": {
-      "left": "left",
-      "right": "right"
-    },
+    "pair": { "left": "left", "right": "right" },
     "heading": "gyro"
   },
   "steps": [
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
+    { "expect": { "ev": "hi" } },
     {
       "send": {
         "op": "hello",
@@ -60,31 +26,10 @@
         "config": "$config"
       }
     },
-    {
-      "expect": {
-        "id": 1,
-        "ok": false,
-        "code": "unauthorized",
-        "message": {
-          "any": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "ev": "closed"
-      }
-    },
-    {
-      "world": {
-        "client": "b"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
+    { "expect": { "id": 1, "ok": false, "code": "unauthorized", "message": { "any": true } } },
+    { "expect": { "ev": "closed" } },
+    { "world": { "client": "b" } },
+    { "expect": { "ev": "hi" } },
     {
       "send": {
         "op": "hello",
@@ -93,31 +38,10 @@
         "config": "$config"
       }
     },
-    {
-      "expect": {
-        "id": 2,
-        "ok": false,
-        "code": "unauthorized",
-        "message": {
-          "any": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "ev": "closed"
-      }
-    },
-    {
-      "world": {
-        "client": "c"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
+    { "expect": { "id": 2, "ok": false, "code": "unauthorized", "message": { "any": true } } },
+    { "expect": { "ev": "closed" } },
+    { "world": { "client": "c" } },
+    { "expect": { "ev": "hi" } },
     {
       "send": {
         "op": "hello",
@@ -126,31 +50,10 @@
         "config": "$config"
       }
     },
-    {
-      "expect": {
-        "id": 3,
-        "ok": false,
-        "code": "unauthorized",
-        "message": {
-          "any": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "ev": "closed"
-      }
-    },
-    {
-      "world": {
-        "client": "d"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
+    { "expect": { "id": 3, "ok": false, "code": "unauthorized", "message": { "any": true } } },
+    { "expect": { "ev": "closed" } },
+    { "world": { "client": "d" } },
+    { "expect": { "ev": "hi" } },
     {
       "send": {
         "op": "hello",
@@ -159,63 +62,16 @@
         "config": "$config"
       }
     },
-    {
-      "expect": {
-        "id": 4,
-        "ok": false,
-        "code": "unauthorized",
-        "message": {
-          "any": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "ev": "closed"
-      }
-    },
-    {
-      "world": {
-        "client": "e"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
-    {
-      "send": {
-        "op": "hello",
-        "id": 5,
-        "mac": "$mac",
-        "config": "$config"
-      }
-    },
-    {
-      "advance_ms": 800
-    },
-    {
-      "expect": {
-        "id": 5,
-        "ok": true
-      }
-    },
-    {
-      "send": {
-        "op": "hb"
-      }
-    },
-    {
-      "world": {
-        "client": "f"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
+    { "expect": { "id": 4, "ok": false, "code": "unauthorized", "message": { "any": true } } },
+    { "expect": { "ev": "closed" } },
+    { "world": { "client": "e" } },
+    { "expect": { "ev": "hi" } },
+    { "send": { "op": "hello", "id": 5, "mac": "$mac", "config": "$config" } },
+    { "advance_ms": 800 },
+    { "expect": { "id": 5, "ok": true } },
+    { "send": { "op": "hb" } },
+    { "world": { "client": "f" } },
+    { "expect": { "ev": "hi" } },
     {
       "send": {
         "op": "hello",
@@ -224,31 +80,10 @@
         "config": "$config"
       }
     },
-    {
-      "expect": {
-        "id": 6,
-        "ok": false,
-        "code": "unauthorized",
-        "message": {
-          "any": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "ev": "closed"
-      }
-    },
-    {
-      "world": {
-        "client": "g"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
+    { "expect": { "id": 6, "ok": false, "code": "unauthorized", "message": { "any": true } } },
+    { "expect": { "ev": "closed" } },
+    { "world": { "client": "g" } },
+    { "expect": { "ev": "hi" } },
     {
       "send": {
         "op": "hello",
@@ -257,31 +92,10 @@
         "config": "$config"
       }
     },
-    {
-      "expect": {
-        "id": 7,
-        "ok": false,
-        "code": "unauthorized",
-        "message": {
-          "any": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "ev": "closed"
-      }
-    },
-    {
-      "world": {
-        "client": "h"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
+    { "expect": { "id": 7, "ok": false, "code": "unauthorized", "message": { "any": true } } },
+    { "expect": { "ev": "closed" } },
+    { "world": { "client": "h" } },
+    { "expect": { "ev": "hi" } },
     {
       "send": {
         "op": "hello",
@@ -290,31 +104,10 @@
         "config": "$config"
       }
     },
-    {
-      "expect": {
-        "id": 8,
-        "ok": false,
-        "code": "unauthorized",
-        "message": {
-          "any": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "ev": "closed"
-      }
-    },
-    {
-      "world": {
-        "client": "i"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
+    { "expect": { "id": 8, "ok": false, "code": "unauthorized", "message": { "any": true } } },
+    { "expect": { "ev": "closed" } },
+    { "world": { "client": "i" } },
+    { "expect": { "ev": "hi" } },
     {
       "send": {
         "op": "hello",
@@ -323,68 +116,17 @@
         "config": "$config"
       }
     },
-    {
-      "expect": {
-        "id": 9,
-        "ok": false,
-        "code": "unauthorized",
-        "message": {
-          "any": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "ev": "closed"
-      }
-    },
-    {
-      "world": {
-        "client": "j"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
-    {
-      "send": {
-        "op": "hello",
-        "id": 10,
-        "mac": "$mac",
-        "config": "$config"
-      }
-    },
-    {
-      "expect": {
-        "ev": "closed",
-        "client": "e"
-      }
-    },
-    {
-      "advance_ms": 800
-    },
-    {
-      "expect": {
-        "id": 10,
-        "ok": true
-      }
-    },
-    {
-      "send": {
-        "op": "hb"
-      }
-    },
-    {
-      "world": {
-        "client": "k"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    }
+    { "expect": { "id": 9, "ok": false, "code": "unauthorized", "message": { "any": true } } },
+    { "expect": { "ev": "closed" } },
+    { "world": { "client": "j" } },
+    { "expect": { "ev": "hi" } },
+    { "send": { "op": "hello", "id": 10, "mac": "$mac", "config": "$config" } },
+    { "expect": { "ev": "taken_over", "client": "e" } },
+    { "expect": { "ev": "closed", "client": "e" } },
+    { "advance_ms": 800 },
+    { "expect": { "id": 10, "ok": true } },
+    { "send": { "op": "hb" } },
+    { "world": { "client": "k" } },
+    { "expect": { "ev": "hi" } }
   ]
 }

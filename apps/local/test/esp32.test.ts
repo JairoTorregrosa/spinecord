@@ -193,6 +193,81 @@ describe("over a real socket", () => {
     }
   }, 40_000);
 
+  test("two servers: the later one has the robot, the earlier one says so and waits, and has it back when that one ends", async () => {
+    const sim = board();
+    let connections = 0;
+    const { link } = sim;
+    sim.link = () => {
+      connections++;
+      return link.call(sim);
+    };
+    const served = await serveBoard(sim);
+    const args = ["--esp32", CAR, "--address", `127.0.0.1:${served.address.port}`, "--token-file", KEY];
+    const servers: Fleet[] = [];
+    const start = async () => {
+      servers.push(await buildFleet(loadConfig(args), { log: () => {}, reconnectMs: 100 }));
+      return servers.at(-1)!;
+    };
+    const robot = async (f: Fleet) => ((await callTool(f.robots, "list_robots", {})).envelope as any).data.robots[0];
+    const online = (f: Fleet) => async () => (await robot(f)).link === "online";
+    const drive = async (f: Fleet) =>
+      (await callTool(f.robots, "drive", { robot_id: "car", distance_cm: 10 })).envelope;
+    try {
+      const a = await start();
+      await until("the first server online", online(a));
+      const b = await start();
+      await until("the second server online", online(b));
+      await sleep(400); // the first one has asked again
+      expect(await robot(a)).toMatchObject({
+        link: "offline",
+        connect: expect.stringMatching(/^esp32: another server drives this robot\. Nothing is wrong with it/),
+      });
+      const refused = (await drive(a)) as any;
+      expect(refused.error.message).toContain("another server drives this robot");
+      expect(refused.error.message).not.toContain("Check that the board is on");
+      expect(((await drive(b)) as any).data.reason).toBe("completed");
+      expect(await online(b)()).toBe(true);
+      // a link that is cut comes back by itself, politely: nobody else has the board
+      await servers.pop()!.shutdown();
+      await until("the first server back", online(a));
+      expect(((await drive(a)) as any).data.reason).toBe("completed");
+      const before = connections;
+      await sleep(500);
+      expect(connections).toBe(before); // nobody fights over it
+    } finally {
+      for (const s of servers) await s.shutdown();
+      await served.cut();
+    }
+  }, 20_000);
+
+  test("a link the board does not know is dead costs one pause: its watchdog frees the place before the next hello", async () => {
+    const sim = board();
+    const { link } = sim;
+    let first = true;
+    sim.link = () => {
+      const l = link.call(sim);
+      if (!first) return l;
+      first = false;
+      return { ...l, close: async () => {} }; // the network never says that this one is gone
+    };
+    let served = await serveBoard(sim);
+    const { port } = served.address;
+    const log: string[] = [];
+    const args = ["--esp32", CAR, "--address", `127.0.0.1:${port}`, "--token-file", KEY];
+    const fleet = await buildFleet(loadConfig(args), { log: (ev) => log.push(ev) });
+    const times = (ev: string) => log.filter((l) => l === ev).length;
+    try {
+      await until("online", () => times("esp32_ready") === 1);
+      await served.cut();
+      served = await serveBoard(sim, { port });
+      await until("online again", () => times("esp32_ready") === 2);
+      expect([times("esp32_gone"), times("esp32_attach_failed")]).toEqual([1, 0]);
+    } finally {
+      await fleet.shutdown();
+      await served.cut();
+    }
+  }, 10_000);
+
   test("a token the board refuses is shown to it once, not at each attempt", async () => {
     const sim = board("the-token-of-another-board");
     let hellos = 0;
