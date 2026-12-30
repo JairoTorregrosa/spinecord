@@ -521,7 +521,7 @@ export class Hand {
     const turned = Math.abs(heading((to.th - from.th) / DEG));
     const moved = Math.hypot(to.x - from.x, to.y - from.y);
     if (turned < 1 && moved < 1) return;
-    const gyro = Object.values(f.ports.sensors).includes("gyro");
+    const gyro = Object.values(f.sensors).includes("gyro");
     hud.toast(
       !gyro
         ? "El robot no sabe que lo moviste: no tiene giroscopio."

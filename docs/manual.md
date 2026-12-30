@@ -5,7 +5,7 @@ For coding agents and developers. A person who only wants to drive a robot reads
 spinecord is two products in one repository, served by one process that an MCP client starts on your computer:
 
 1. **The MCP server** ([`apps/local`](../apps/local)): how a model reaches the physical world. It serves one fixed set of 16 generic MCP tools (discover, sense, act, programs, loops) and runs the reflexes next to the hardware: bounded moves, `until` conditions, loops, a verified `stop`. Behind the tools stands a robot: a LEGO EV3 on stock firmware over USB (through the bridge page), an EV3 on ev3dev over SSH, a robot you built on an ESP32 over Wi-Fi, devices that browser pages lend (a phone's camera, microphone, speaker), or a twin.
-2. **The 3D simulator**: the twin. A byte-level emulator of the EV3 firmware ([`sim-ev3`](../packages/sim-ev3)) in a world with physics, sensor models and terrain ([`sim-world`](../packages/sim-world)), drawn in a 3D page a person watches and touches ([`twin-view`](../apps/twin-view), `--view`), from the sizes of real LEGO parts ([`lego-parts`](../packages/lego-parts)). The twin runs the real `Ev3Provider` against the emulated brick: a model calls the same tools on a twin and on a real robot, and the server runs the same driver code for both.
+2. **The 3D simulator**: the twin. A byte-level emulator of the EV3 firmware ([`sim-ev3`](../packages/sim-ev3)) in a world with physics, sensor models and terrain ([`sim-world`](../packages/sim-world)), drawn in a 3D page a person watches and touches ([`twin-view`](../apps/twin-view), `--view`), an EV3 from the sizes of real LEGO parts ([`lego-parts`](../packages/lego-parts)). A robot on an ESP32 has one too: its board emulated ([`sim-esp32`](../packages/sim-esp32)) in the same worlds and the same page. The twin runs the real `Ev3Provider` against the emulated brick: a model calls the same tools on a twin and on a real robot, and the server runs the same driver code for both.
 
 The seam between them is the robot file: one file describes a robot for the runtime (`profile`, `hardware`) and for its twin (`twin`: what is plugged in, the footprint, the look), so `--ev3 robot.json --twin robot.json` runs a robot and its twin side by side. No account, no network service: the MCP server, the runtime and every robot, twins included, live in that one process.
 
@@ -51,10 +51,10 @@ flowchart LR
 | Piece | Does |
 |---|---|
 | [`sim-ev3`](../packages/sim-ev3) | byte-level EV3 firmware emulator: the twin runs the real driver |
-| [`sim-esp32`](../packages/sim-esp32) | the ESP32 board emulated, by the firmware's own transcripts: its twin runs the real driver (no 3D body) |
+| [`sim-esp32`](../packages/sim-esp32) | the ESP32 board emulated, by the firmware's own transcripts: its twin runs the real driver |
 | [`sim-world`](../packages/sim-world) | JSON worlds, planar physics with terrain (ramps, platforms, steps, tilt and falls), sensor models, declarative training |
 | [`lego-parts`](../packages/lego-parts) | the real LEGO parts as data: sizes, ports, official builds ([docs](lego-parts.md)) |
-| [`apps/twin-view`](../apps/twin-view) | the 3D page a person opens to watch the twins move with the MCP calls, and to move the robot, set boxes down and press the brick's buttons; `local --view` serves it on `127.0.0.1`, and with `--chat` a chat with Claude in it ([docs](chat-voice.md)) |
+| [`apps/twin-view`](../apps/twin-view) | the 3D page a person opens to watch the twins move with the MCP calls, and to move the robot, set boxes down and press the buttons of a brick; `local --view` serves it on `127.0.0.1`, and with `--chat` a chat with Claude in it ([docs](chat-voice.md)) |
 
 How close the twin is to a real EV3, measured: [`docs/twin-fidelity.md`](twin-fidelity.md).
 
@@ -168,7 +168,7 @@ Without arguments the server runs a simulated twin of the example robot (`r1-sim
 | a LEGO EV3 on stock firmware, USB | `--ev3`, then open `http://127.0.0.1:8767/` in Chrome or Edge and press "Connect EV3". Keep that tab open; it may be covered or in the background |
 | a LEGO EV3 on ev3dev | `--ev3dev --ssh robot@HOST --install-bridge`, after the ssh key below |
 | a robot on an ESP32 | `--esp32 <robot.json> --token-file <file>`, after [its firmware and token](#a-robot-on-an-esp32) |
-| the twin of the example ESP32 car | `--twin deployments/example/robots/car.json` |
+| the twin of the example ESP32 car | `--twin deployments/example/robots/car.json`, with `--view` to watch it |
 | an EV3 and its twin | `--ev3 --twin` |
 | the twin of the example arm: two free motors and a touch sensor, no wheels | `--twin deployments/example/robots/arm.json` |
 | a robot file of your own | `--robot <robot.json>`, `--twin <robot.json>`; `--ev3 <robot.json>` or `--ev3dev <robot.json>` to choose how an EV3 is reached |
@@ -201,7 +201,9 @@ The person there can act on the twin as on a robot on the floor, in the hand mod
 bun apps/local/main.ts --print-add --twin --view
 ```
 
-How a twin looks comes from its robot and world files: the parts from the ports and the drivetrain, and how they are assembled from the robot file's `twin.view` (else the world's `extensions.view`): tracks, wheels or no drive, the brick lying or standing, where each motor and sensor sits and which way it faces, what a motor that does not drive moves (an arm, a lift, a turntable, a gripper), a phone whose screen is a face, a bumper and a label ([`apps/twin-view/src/look.ts`](../apps/twin-view/src/look.ts) lists every field). Every field is optional: a part with no place takes a default mount that touches nothing else, and without either the page draws an educator base. [`deployments/orugas`](../deployments/orugas) is a tracked EV3 with a phone at the front and its room.
+The page draws an ESP32 robot as a two-wheeled car on an acrylic plate, from its robot file: the wheels (`profile.drivetrain`), the plate (`twin.body`), the distance sensor where its rays start, the slots of its encoder discs, and only the sensors `hardware` has. Its panel shows each device by its name, with the distance ahead, the heading, the degrees of each wheel and the speed; it has no screen, buttons or tones. A robot with no `pair` is drawn without wheels, and a motor that is not of the pair shows in the panel only.
+
+How an EV3's twin looks comes from its robot and world files: the parts from the ports and the drivetrain, and how they are assembled from the robot file's `twin.view` (else the world's `extensions.view`): tracks, wheels or no drive, the brick lying or standing, where each motor and sensor sits and which way it faces, what a motor that does not drive moves (an arm, a lift, a turntable, a gripper), a phone whose screen is a face, a bumper and a label ([`apps/twin-view/src/look.ts`](../apps/twin-view/src/look.ts) lists every field). Every field is optional: a part with no place takes a default mount that touches nothing else, and without either the page draws an educator base. [`deployments/orugas`](../deployments/orugas) is a tracked EV3 with a phone at the front and its room.
 
 The page's address can choose the view: `http://127.0.0.1:8769/?cam=follow&az=150&el=15&dist=45&hud=0` opens the follow camera in front of the robot, 15° above the floor and 45 cm away, without the panels (`cam` is `free`, `follow`, `robot` or `top`; `az` turns around the robot from behind it, 90 its left side). `stats=1` adds the draw calls, triangles and frame time of the picture.
 

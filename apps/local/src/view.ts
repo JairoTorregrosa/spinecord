@@ -1,13 +1,13 @@
 // The 3D view of the twins (`--view`): an HTTP + WebSocket server on 127.0.0.1 that serves apps/twin-view's page
-// and streams what each twin's simulated brick and world do (pose, motors, sensors, LED, screen, tones, speech)
+// and streams what each twin and its world do (pose, motors, sensors, tones, speech, and its panel if it has one)
 // together with the MCP calls as they begin and end. The person at the page acts on a twin as on a robot on the
-// floor: picks it up and sets it down, sets boxes down or takes them away, presses the brick's buttons.
-// Nothing here changes what a tool does: the runtime and the real Ev3Provider still talk to the brick byte by
-// byte, and the page reads values that spend none of the world's noise.
+// floor: picks it up and sets it down, sets boxes down or takes them away, presses its buttons when it has some.
+// What a twin is comes from its family (drivers/driver.ts, TwinView): nothing here knows a robot family.
+// Nothing here changes what a tool does: the runtime and the family's real provider still talk to the simulated
+// device as to a real one, and the page reads values that spend none of the world's noise.
 // Bound to 127.0.0.1 by name. It answers only requests whose Host is its own (a site whose name was made to
 // resolve to this computer gets 403), and only the page served here may open the socket (any site a browser has
 // open can reach 127.0.0.1).
-import type { SimBrick } from "../../../packages/sim-ev3/brick";
 import {
   CONE_HALF_DEG,
   ObstacleError,
@@ -16,26 +16,30 @@ import {
   ULTRASONIC_RAYS,
   type World,
 } from "../../../packages/sim-world/world";
-import type { SimWorldProvider } from "../../../packages/sim-world/world-provider";
+import type { SimWorldProvider, WorldHost } from "../../../packages/sim-world/world-provider";
 import type {
+  BodyName,
   Box,
   CallEnd,
   CallStart,
   RefusalCode,
   RobotMeta,
   RobotState,
+  SensorKind,
   SensorRays,
   ServerMessage,
   WorldEventMsg,
   WorldShape,
 } from "../../twin-view/src/messages";
-import { RAY_MAX_CM } from "../../twin-view/src/messages";
+import { BODY_NAMES, RAY_MAX_CM } from "../../twin-view/src/messages";
 import { poseOfBody } from "../../twin-view/src/sensor-pose";
 import type { ViewPageFiles } from "../../twin-view/view-build";
 import type { ViewChat } from "./chat";
+import type { TwinView } from "./drivers/driver";
 import { cacheFile, respond, type CachedFile } from "./http-cache";
 import type { CallWatcher } from "./mcp";
 import type { LocalRobot } from "./robot";
+import type { Fleet } from "./sources";
 import type { RobotActivity } from "../../../packages/protocol/types";
 
 export const VIEW_RATE_HZ = 30;
@@ -59,9 +63,26 @@ const BACKPRESSURE_MAX = 4 * 1024 * 1024;
 
 export interface ViewTwin {
   id: string;
-  brick: SimBrick;
+  body: BodyName;
+  host: WorldHost;
+  view: TwinView;
   sim: SimWorldProvider;
   robot: LocalRobot;
+}
+/** The twins of a fleet as the view takes them. Throws for one the page has no body for (config.ts says it first). */
+export function viewTwins(fleet: Pick<Fleet, "robots" | "twins" | "sims">): ViewTwin[] {
+  return fleet.robots.flatMap((robot) => {
+    const { id } = robot;
+    const t = fleet.twins.get(id);
+    if (!t) return [];
+    const { host, view, body } = t;
+    if (!view || !body) throw new Error(`the 3D view cannot draw ${id}: its family gives it no body`);
+    if (!BODY_NAMES.includes(body))
+      throw new Error(
+        `the 3D view cannot draw ${id}: the page has no body named ${JSON.stringify(body)} (${BODY_NAMES.join(", ")})`,
+      );
+    return [{ id, body, host, view, sim: fleet.sims.get(id)!, robot }];
+  });
 }
 export interface ViewServer extends CallWatcher {
   url: string;
@@ -88,6 +109,7 @@ class Refused extends Error {
 
 const r2 = (v: number) => Math.round(v * 100) / 100 + 0;
 const r1 = (v: number) => Math.round(v * 10) / 10 + 0;
+const rounded = (v: number | number[] | null) => (typeof v === "number" ? r2(v) : v);
 const DEG = 180 / Math.PI;
 
 function shape(w: World): WorldShape {
@@ -126,20 +148,23 @@ function shape(w: World): WorldShape {
 }
 
 function meta(t: ViewTwin): RobotMeta {
-  const d = t.brick.drivetrain;
   return {
     id: t.id,
+    body: t.body,
     name: t.robot.name,
-    drivetrain: d ? { ...d } : null,
-    ports: { motors: { ...t.brick.ports.motors }, sensors: { ...t.brick.ports.sensors } },
-    world: shape(t.brick.world),
+    ...t.view.meta(),
+    panel: t.view.panel !== undefined,
+    world: shape(t.host.world),
   };
 }
 
-/** The rays the twin's sensors cast now, for the sensors it has (src/messages.ts SensorRays). Spends no noise. */
-export function sensorRays(w: World, kinds: readonly string[]): SensorRays {
+/**
+ * The rays the twin's sensors cast now, for the sensors it has (src/messages.ts SensorRays); `echo_cm`: from how far
+ * its distance sensor hears an echo. Spends no noise.
+ */
+export function sensorRays(w: World, kinds: readonly SensorKind[], echo_cm = ULTRASONIC_MAX_CM): SensorRays {
   const b = w.cfg.body;
-  const cm = (d: number) => r1(Math.min(RAY_MAX_CM, d));
+  const cm = (d: number) => r1(Math.min(Math.max(RAY_MAX_CM, echo_cm), d));
   let ultrasonic: SensorRays["ultrasonic"] = null;
   if (kinds.includes("ultrasonic")) {
     const half = CONE_HALF_DEG / DEG,
@@ -147,11 +172,11 @@ export function sensorRays(w: World, kinds: readonly string[]): SensorRays {
     const rays = Array.from({ length: ULTRASONIC_RAYS }, (_, i) => {
       const off = ((2 * i) / (ULTRASONIC_RAYS - 1) - 1) * half;
       const h = w.rayHit(w.pose, off);
-      return { deg: r1(off * DEG), cm: cm(h.d), echo: h.cos >= minCos - 1e-12 && h.d <= ULTRASONIC_MAX_CM };
+      return { deg: r1(off * DEG), cm: cm(h.d), echo: h.cos >= minCos - 1e-12 && h.d <= echo_cm };
     });
-    // the reading's own rule (ultrasonicCm): an echo beyond the range, or none, reads 255
+    // the reading's own rule: an echo beyond the range is none
     const e = w.coneEcho();
-    ultrasonic = { rays, echo: e.d <= ULTRASONIC_MAX_CM ? { deg: r1(e.off * DEG), cm: r1(e.d) } : null };
+    ultrasonic = { rays, echo: e.d <= echo_cm ? { deg: r1(e.off * DEG), cm: r1(e.d) } : null };
   }
   const ir = kinds.includes("ir")
     ? {
@@ -167,8 +192,8 @@ export function sensorRays(w: World, kinds: readonly string[]): SensorRays {
 }
 
 function state(t: ViewTwin): RobotState {
-  const p = t.brick.peek(); // runs the physics up to now
-  const w = t.brick.world;
+  const p = t.view.peek(); // runs the physics up to now
+  const w = t.host.world;
   const v = t.robot.view();
   return {
     id: t.id,
@@ -176,20 +201,18 @@ function state(t: ViewTwin): RobotState {
     stalled: w.last_stalled,
     link: v.link,
     activity: v.activity,
-    motors: p.motors.map((m) => ({ ...m, tacho_deg: r1(m.tacho_deg), speed_pct: r1(m.speed_pct) })),
-    // as the tools read them: the EV3 gyro counts clockwise, the contract counter-clockwise (driver-ev3's ccw)
-    sensors: p.sensors.map((s) => ({
-      port: s.port,
-      kind: s.kind,
-      mode: s.mode,
-      values: s.kind === "gyro" ? s.values.map((v) => (v === 0 ? 0 : -v)) : s.values,
-    })),
-    led: p.led,
-    lcd: p.lcd,
-    battery_v: p.battery_v,
-    battery_pct: p.battery_pct,
-    buttons: p.buttons,
-    rays: sensorRays(w, Object.values(t.brick.ports.sensors) as string[]),
+    motors: Object.fromEntries(
+      Object.entries(p.motors).map(([id, m]) => [id, { ...m, tacho_deg: r1(m.tacho_deg), speed_pct: r1(m.speed_pct) }]),
+    ),
+    sensors: Object.fromEntries(
+      Object.entries(p.sensors).map(([id, { kind, readings }]) => [
+        id,
+        { kind, readings: Object.fromEntries(Object.entries(readings).map(([c, v]) => [c, rounded(v)])) },
+      ]),
+    ),
+    ...(p.battery && { battery: { ...p.battery, v: r2(p.battery.v) } }),
+    ...(t.view.panel && { panel: t.view.panel.peek() }),
+    rays: sensorRays(w, Object.values(t.view.meta().sensors), t.view.echo_cm),
     t_ms: Math.round(w.t_ms),
     ...(w.rest
       ? {
@@ -248,10 +271,11 @@ export function serveView(
     [...held].some(([o, m]) => o !== s && m.get(id)?.has(b) === true);
   const letGo = (s: Socket, id: string, b: number) => {
     held.get(s)?.get(id)?.delete(b);
-    if (!heldElsewhere(s, id, b)) byId.get(id)?.brick.pressButton(b, false);
+    if (!heldElsewhere(s, id, b)) byId.get(id)?.view.panel?.press(b, false);
   };
   /** Actions of each page in the current second, for VIEW_ACTIONS_PER_S. */
   const rate = new Map<Socket, { second: number; n: number }>();
+  const toneCount = (t: ViewTwin) => t.view.tones?.().count ?? 0;
   /** What each twin looked like at the last tick: its world, its obstacles, its tone count. */
   const seen = new Map<string, { world: World; rev: number; tones: number; events: number }>();
   /** The last world events of each twin, for a page that opens late. */
@@ -281,10 +305,10 @@ export function serveView(
   };
   for (const t of twins) {
     seen.set(t.id, {
-      world: t.brick.world,
-      rev: t.brick.world.obstacles_rev,
-      tones: t.brick.toneCount,
-      events: t.brick.world.eventsSince(0).next,
+      world: t.host.world,
+      rev: t.host.world.obstacles_rev,
+      tones: toneCount(t),
+      events: t.host.world.eventsSince(0).next,
     });
   }
   const unsubscribe = [...twins.map((t) => t.sim.onSpoken((text) => broadcast({ t: "speak", id: t.id, text })))];
@@ -301,7 +325,7 @@ export function serveView(
         o.log("view_error", { robot_id: t.id, error: (e as Error).message });
         continue;
       }
-      const w = t.brick.world;
+      const w = t.host.world;
       if (w !== last.world) {
         last.world = w;
         last.rev = w.obstacles_rev;
@@ -320,12 +344,11 @@ export function serveView(
         kept.splice(0, Math.max(0, kept.length - EVENT_HISTORY));
         broadcast({ t: "events", id: t.id, events: ev.events });
       }
-      const count = t.brick.toneCount;
-      if (count > last.tones) {
-        const fresh = t.brick.tones.slice(-Math.min(count - last.tones, t.brick.tones.length));
-        for (const tone of fresh) broadcast({ t: "tone", id: t.id, ...tone });
-      }
-      last.tones = count;
+      const played = t.view.tones?.();
+      if (played && played.count > last.tones)
+        for (const tone of played.newest.slice(-(played.count - last.tones)))
+          broadcast({ t: "tone", id: t.id, ...tone });
+      last.tones = played?.count ?? 0;
       robots.push(st);
     }
     broadcast({ t: "state", robots }, true);
@@ -354,9 +377,8 @@ export function serveView(
   const act = (s: Socket, msg: Record<string, unknown>): void | Promise<{ activity: RobotActivity }> => {
     const t = typeof msg.id === "string" ? byId.get(msg.id) : undefined;
     if (!t) throw new Refused("invalid", `no twin ${JSON.stringify(msg.id)} here: ${[...byId.keys()].join(", ")}`);
-    const { brick } = t;
-    brick.tick(); // the physics up to now happens where the robot was
-    const w = brick.world;
+    t.host.tick(); // the physics up to now happens where the robot was
+    const w = t.host.world;
     /** The id of the box the action names; refused when no box of this world has it (another page took it). */
     const boxId = () => {
       const id = msg.box;
@@ -400,13 +422,15 @@ export function serveView(
       case "restore":
         return restore(t);
       case "button": {
+        const { panel } = t.view;
+        if (!panel) throw new Refused("invalid", `${t.id} has no buttons`);
         const b = num(msg, "button");
         if (!Number.isInteger(b) || b < 1 || b > 6) throw new Refused("invalid", "button must be 1..6");
         let mine = held.get(s)!.get(t.id);
         if (!mine) held.get(s)!.set(t.id, (mine = new Set()));
         if (msg.down === true) {
           mine.add(b);
-          brick.pressButton(b, true);
+          panel.press(b, true);
         } else letGo(s, t.id, b);
         return; // too frequent to log
       }

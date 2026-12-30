@@ -51,6 +51,8 @@ export class SensorRayView {
         transparent: true,
         opacity: 0.08,
         side: THREE.DoubleSide,
+        // it is flat: in two passes three.js would mark the material changed at every frame, and none would be still
+        forceSinglePass: true,
         depthWrite: false,
       }),
     );

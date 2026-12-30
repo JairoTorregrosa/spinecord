@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>EV3 · gemelo 3D</title>
+    <title>Robot · gemelo 3D</title>
     <link rel="stylesheet" href="view.css" />
   </head>
   <body>
@@ -11,7 +11,7 @@
 
     <header class="bar panel" id="bar">
       <div class="brand">
-        <span class="logo" aria-hidden="true"></span><span id="title">EV3 <b>gemelo 3D</b></span>
+        <span class="logo" aria-hidden="true"></span><span id="title">Robot <b>gemelo 3D</b></span>
       </div>
       <select id="robot" title="Qué robot mirar" aria-label="Robot" hidden></select>
       <div class="chips">
@@ -120,10 +120,10 @@
       </div>
     </nav>
 
-    <aside class="brick panel" id="brick" aria-label="Ladrillo EV3">
+    <aside class="brick panel" id="brick" aria-label="Panel del robot">
       <div class="group-title">
-        Ladrillo EV3 <span id="battery" class="mono dim" title="Batería"></span>
-        <button class="fold" data-fold="brick" aria-label="Plegar ladrillo" title="Plegar">▾</button>
+        <span id="panel-title">Robot</span> <span id="battery" class="mono dim" title="Batería"></span>
+        <button class="fold" data-fold="brick" aria-label="Plegar panel del robot" title="Plegar">▾</button>
       </div>
       <div class="body">
         <div class="lcd mono" id="lcd" title="Pantalla del ladrillo"></div>
@@ -137,9 +137,12 @@
           <button data-btn="4" class="b-right" title="Derecha" aria-label="Derecha">▶</button>
           <button data-btn="3" class="b-down" title="Abajo" aria-label="Abajo">▼</button>
         </div>
-        <div class="group-title">Motores <span class="dim">giro · velocidad</span></div>
+        <div class="speed" id="speed" title="A qué velocidad lo llevan las ruedas" hidden>
+          Velocidad <span class="mono" id="speed-now"></span>
+        </div>
+        <div class="group-title" id="motors-title">Motores <span class="dim">giro · velocidad</span></div>
         <div id="motors" class="ports"></div>
-        <div class="group-title">Sensores</div>
+        <div class="group-title" id="sensors-title">Sensores</div>
         <div id="sensors" class="ports"></div>
       </div>
     </aside>
@@ -156,7 +159,7 @@
       <ol id="calls" class="body" aria-live="polite"></ol>
     </section>
 
-    <div id="pip" class="pip" hidden><span>📱 Cámara del robot</span></div>
+    <div id="pip" class="pip" hidden><span id="pip-title"></span></div>
     <div id="bubble" class="bubble" hidden></div>
     <div id="tag" class="tag3d mono" hidden></div>
     <div id="hint" class="hint" hidden></div>

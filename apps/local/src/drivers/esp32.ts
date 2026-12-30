@@ -17,11 +17,12 @@ import { readToken, TOKEN_ENV, type BoardToken } from "../../../../packages/driv
 import { RuntimeError } from "../../../../packages/protocol/types";
 import { createRuntime } from "../../../../packages/runtime/runtime";
 import { realClock } from "../../../../packages/runtime/clock";
-import { checkTwinnable, SimEsp32 } from "../../../../packages/sim-esp32/sim";
+import { checkTwinnable, ECHO_CM, SimEsp32 } from "../../../../packages/sim-esp32/sim";
 import { parseWorld, World } from "../../../../packages/sim-world/world";
 import { keepAttached } from "../attach";
+import type { SensorKind } from "../../../twin-view/src/messages";
 import { isObj } from "../inputs";
-import type { Driver, FamilyTwin, HardwareSource, OptionsContext, RobotFamily } from "./driver";
+import type { Driver, FamilyTwin, HardwareSource, OptionsContext, RobotFamily, TwinSource, TwinView } from "./driver";
 
 export interface Esp32Source extends HardwareSource {
   source: "esp32";
@@ -36,10 +37,61 @@ export interface Esp32Source extends HardwareSource {
  */
 const REFUSED_PAUSE_MS = 60_000;
 
+/** What the page shows of each type of sensor. A twin has no analog one (checkTwinnable). */
+const SENSOR_KIND = { "hc-sr04": "ultrasonic", mpu6050: "gyro", digital: "touch" } as const;
+
+/** The emulated robot as the 3D view shows it: its wheels as they really are, not as the profile believes them. */
+function viewOf(
+  { hardware, pair, profile }: Esp32RobotFile,
+  sim: SimEsp32,
+  real: NonNullable<TwinSource["build"]>["drive"] = {},
+): TwinView {
+  const id = (name: string) => `${ESP32}.${name}`;
+  const by = <V, W>(o: Record<string, V>, to: (v: V, name: string) => W): Record<string, W> =>
+    Object.fromEntries(Object.entries(o).map(([name, v]) => [id(name), to(v, name)]));
+  const d = profile.drivetrain;
+  const sensors = by(hardware.sensors, (s): SensorKind => SENSOR_KIND[s.type as keyof typeof SENSOR_KIND]);
+  return {
+    meta: () => ({
+      drivetrain: d
+        ? {
+            left: id(pair!.left),
+            right: id(pair!.right),
+            wheel_diameter_cm: real.wheel_diameter_cm ?? d.wheel_diameter_cm,
+            axle_track_cm: real.axle_track_cm ?? d.axle_track_cm,
+            forward_sign: 1, // the board counts forward as positive, whatever `invert` says
+          }
+        : null,
+      motors: by(hardware.motors, ({ rated_deg_s, encoder: e }) => ({
+        kind: "gear",
+        max_deg_s: rated_deg_s,
+        // two channels come from a chip on the motor's own shaft: no disc to see
+        ...("pin" in e && { slots: e.counts_per_rev }),
+      })),
+      sensors,
+    }),
+    peek() {
+      const p = sim.peek();
+      return {
+        motors: by(p.motors, (m, name) => ({
+          kind: "gear",
+          tacho_deg: m.deg,
+          speed_pct: (100 * m.speed_deg_s) / hardware.motors[name]!.rated_deg_s,
+          blocked: m.held,
+          coasting: m.coasting,
+        })),
+        sensors: by(p.sensors, (readings, name) => ({ kind: sensors[id(name)]!, readings })),
+        ...(p.battery_v !== null && { battery: { v: p.battery_v } }),
+      };
+    },
+    echo_cm: ECHO_CM.max,
+  };
+}
+
 const twin: FamilyTwin = {
   section: ESP32,
   parts: [],
-  view: false,
+  body: "esp32-car",
   check(t, where) {
     const no = (field: string, why: string) => {
       throw new Error(`${where}: twin.${field} ${why}: remove it`);
@@ -52,7 +104,8 @@ const twin: FamilyTwin = {
           `${where}: twin.${ESP32} must be {dead_duty_pct}, the power under which the motors really do not turn (0 to 100); what is wired is in hardware`,
         );
     }
-    if (t.view !== undefined) no("view", "is how the 3D page draws a robot, and it has no body for this family");
+    if (t.view !== undefined)
+      no("view", "is how the 3D page puts an EV3 together, and this robot is drawn from the rest of its file");
     const drive = isObj(t.drive) ? t.drive : {};
     for (const k of ["mass_g", "grip", "tread"])
       if (drive[k] !== undefined) no(`drive.${k}`, "decides whether wheels slip at a wall, and this twin stalls there");
@@ -79,7 +132,12 @@ const twin: FamilyTwin = {
     const { config, token } = sim;
     const provider = new Esp32Provider(sim.link(), { config, token, roles: robot.profile.roles, ...time });
     // a board's time goes on while somebody is connected
-    return { host: sim, providers: [provider], close: () => provider.close() };
+    return {
+      host: sim,
+      view: viewOf(robot, sim, s.build?.drive),
+      providers: [provider],
+      close: () => provider.close(),
+    };
   },
   describe(s) {
     const { hardware, pair, profile } = s.robot as Esp32RobotFile;

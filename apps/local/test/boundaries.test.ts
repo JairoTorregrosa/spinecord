@@ -175,4 +175,8 @@ test("inside apps/local/src only the adapters import a robot family's package", 
   const r = check({ ...TREE, "apps/local/src/config.ts": line });
   expect(r.code).toBe(1);
   expect(r.text).toContain("apps/local/src/config.ts:1: only an adapter in apps/local/src/drivers imports driver-ev3");
+  // the 3D view too: what it shows of a robot comes through the family's adapter
+  const view = check({ ...TREE, "apps/local/src/view.ts": line });
+  expect(view.code).toBe(1);
+  expect(view.text).toContain("apps/local/src/view.ts:1: only an adapter in apps/local/src/drivers imports driver-ev3");
 });

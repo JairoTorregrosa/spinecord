@@ -845,6 +845,8 @@ export class World {
   private gyroZeroMs = 0;
   /** deg/s the gyro took as its zero when it was last reset: the turning rate at that moment (0 when still). */
   private gyroOffset = 0;
+  /** How far people have turned the robot by hand (`carry`), degrees counter-clockwise: a gyro chip of its own feels it. */
+  carried_deg = 0;
   private readonly gyroGain: number;
   private segs: Seg[] = [];
   private trackLine = -1;
@@ -1085,6 +1087,7 @@ export class World {
     const unstable = this.placeProblem(next);
     if (unstable) throw new Error(`carry: ${unstable}`);
     this.pose = next;
+    this.carried_deg += (turn * 180) / Math.PI;
     this.placedOnTerrain();
     this.last_stalled = false;
     this.rate_deg_s = 0;

@@ -7,7 +7,8 @@ import * as THREE from "three";
 import type { Fit } from "./attachments";
 import { hold, onGrid, placePart, type Mount, type Occupancy } from "./layout";
 import type { Look, MotorPlace, SensorPlace } from "./look";
-import type { RobotMeta, RobotState } from "./messages";
+import { byPort, type Ev3Meta } from "./ev3-ports";
+import type { RobotState } from "./messages";
 import { MOTOR, SENSOR, type PartDims } from "./dims";
 import { largeMotor, largeMotorBox, mediumMotor, type MotorPart } from "./motors";
 import { facingDir, P, pointOf, type Kit, type RealPart } from "./parts";
@@ -84,7 +85,7 @@ const LDRAW: Record<SensorPlace["kind"], string> = {
   gyro: SENSOR.gyro.ldraw,
 };
 
-export function buildDevices(kit: Kit, meta: RobotMeta, look: Look, m: BrickMount, occ: Occupancy): Devices {
+export function buildDevices(kit: Kit, meta: Ev3Meta, look: Look, m: BrickMount, occ: Occupancy): Devices {
   const { mats, keep, group } = kit;
   const body = meta.world.body;
   const F = body.front_cm,
@@ -359,22 +360,24 @@ export function buildDevices(kit: Kit, meta: RobotMeta, look: Look, m: BrickMoun
     height,
     update(s, timeS, tachos) {
       for (const mo of motors) mo.turn(tachos[mo.port] ?? 0);
-      for (const sensor of s.sensors) {
-        const tp = touchPlungers.find((x) => x.port === sensor.port);
-        if (tp) tp.obj.position.x = sensor.mode === 0 && sensor.values[0] === 1 ? -0.4 : 0;
-        const cl = colorLights.find((x) => x.port === sensor.port);
+      for (const [port, { readings }] of Object.entries(byPort(s.sensors))) {
+        const tp = touchPlungers.find((x) => x.port === port);
+        if (tp) tp.obj.position.x = readings.pressed === 1 ? -0.4 : 0;
+        const cl = colorLights.find((x) => x.port === port);
         if (cl) {
           // reflected light: the red LED; colour: white light; ambient: the LED nearly off (a dim blue)
-          const hex = sensor.mode === 0 ? 0xff2010 : sensor.mode === 1 ? 0x2a5cff : 0xf4f6ff;
+          const ambient = readings.ambient_pct !== undefined,
+            colour = readings.color !== undefined || readings.rgb !== undefined;
+          const hex = ambient ? 0x2a5cff : colour ? 0xf4f6ff : 0xff2010;
           cl.lens.emissive.setHex(hex);
-          cl.lens.emissiveIntensity = sensor.mode === 1 ? 0.5 : 2;
+          cl.lens.emissiveIntensity = ambient ? 0.5 : 2;
           if (cl.spotMat) {
             cl.spotMat.color.setHex(hex);
-            cl.spotMat.opacity = sensor.mode === 1 ? 0.12 : 0.45;
+            cl.spotMat.opacity = ambient ? 0.12 : 0.45;
           }
         }
-        const us = usEyes.find((x) => x.port === sensor.port);
-        if (us) us.mat.emissiveIntensity = sensor.values.length ? 0.9 + 0.3 * Math.sin(timeS * 9) : 0;
+        const us = usEyes.find((x) => x.port === port);
+        if (us) us.mat.emissiveIntensity = Object.keys(readings).length ? 0.9 + 0.3 * Math.sin(timeS * 9) : 0;
       }
     },
   };

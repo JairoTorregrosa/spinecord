@@ -39,7 +39,6 @@ const family: RobotFamily = {
   twin: {
     section: "toy",
     parts: ["left_motor", "right_motor"],
-    view: false,
     check: (twin, where) => void (twin.toy !== undefined && lights(twin.toy, where)),
     fit(world, _robot, at) {
       if ((world.extensions as Record<string, unknown> | undefined)?.toy === undefined)

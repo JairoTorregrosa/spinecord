@@ -11,11 +11,15 @@ import type { PhysicalDrive } from "../sim-world/physical-drive";
 import { DEFAULT_PUSH_N, Rng, type World } from "../sim-world/world";
 import type { WorldHost } from "../sim-world/world-provider";
 import { Board } from "./board";
-import { MAX_CONNS, SERIAL, type Hal } from "./hal";
-import { GEAR_MOTOR, Robot, type Body, type MotorNature } from "./robot";
+import { MAX_CONNS, MS, SERIAL, type Hal } from "./hal";
+import { GEAR_MOTOR, GYRO_EVERY_US, Robot, type Body, type MotorNature } from "./robot";
 
 /** Noise of an MPU6050's rate behind its 44 Hz filter (0.005 deg/s per root Hz in its datasheet), deg/s. */
 const GYRO_NOISE_DEG_S = 0.05;
+/** How fast a hand turns the robot it picked up, deg/s: World.carry puts it down at once, and a gyro cannot. */
+const HAND_DEG_S = 720;
+/** How far an HC-SR04 hears, cm; nearer than the second it says that. */
+export const ECHO_CM = { max: 400, min: 2 };
 /** How often the board catches up with the clock: while an answer is pending, and else. */
 const FAST_MS = 5;
 const IDLE_MS = 100;
@@ -52,12 +56,25 @@ export function checkTwinnable(hardware: Esp32RobotFile["hardware"], world: { te
   if (world.terrain?.length) throw why("the world has terrain (heights and slopes)");
 }
 
+/** What a robot's devices do and measure now, by their names in the robot file (SimEsp32.peek). */
+export interface Esp32Peek {
+  /** The shafts as they really turn, forward positive: `deg` since the twin started, `held` when something stops it. */
+  motors: Record<string, { deg: number; speed_deg_s: number; held: boolean; coasting: boolean }>;
+  /** By channel, without the world's noise; null: no echo came back; {}: it says nothing now. */
+  sensors: Record<string, Record<string, number | null>>;
+  battery_v: number | null;
+}
+
 class WorldBody implements Body {
+  private felt: number;
+  private hand = { t_ms: NaN, deg_s: 0 };
   constructor(
     readonly world: World,
     private readonly cm_per_deg: number | null,
     private readonly rng: Rng,
-  ) {}
+  ) {
+    this.felt = world.carried_deg;
+  }
   roll(left: number, right: number): [number, number] {
     if (this.cm_per_deg === null || (left === 0 && right === 0)) {
       this.world.wait(1);
@@ -67,7 +84,23 @@ class WorldBody implements Body {
     const share = blocked ? this.world.last_step_fraction : 1;
     return [share, share];
   }
-  rate = () => this.world.gyroRateDegS() + GYRO_NOISE_DEG_S * this.rng.gauss();
+  rate = () => this.world.gyroRateDegS() + this.byHand() + GYRO_NOISE_DEG_S * this.rng.gauss();
+  /** Whatever hand turned it before now is not felt any more: the robot was put somewhere else. */
+  placed(): void {
+    this.felt = this.world.carried_deg;
+  }
+  /** The turn of a hand the gyro has yet to feel, sample by sample, deg/s. */
+  private byHand(): number {
+    const { t_ms, carried_deg } = this.world;
+    if (this.hand.t_ms !== t_ms) {
+      const sample_s = GYRO_EVERY_US / MS / 1000;
+      const most = HAND_DEG_S * sample_s;
+      const turn = Math.min(most, Math.max(-most, carried_deg - this.felt));
+      this.felt += turn;
+      this.hand = { t_ms, deg_s: turn / sample_s };
+    }
+    return this.hand.deg_s;
+  }
   distance(): number {
     const d = this.world.coneDistance();
     return Number.isFinite(d) ? Math.max(0, d + this.world.cfg.noise.ultrasonic_cm * this.rng.gauss()) : d;
@@ -144,6 +177,26 @@ export class SimEsp32 implements WorldHost {
     this.tick();
     this.robot.gyro = on ? "silent" : "ok";
   }
+  /**
+   * Runs the physics up to the clock and says what every device does, as a viewer shows it. Spends no noise: watching
+   * changes nothing.
+   */
+  peek(): Esp32Peek {
+    this.tick();
+    const { motors, sensors, battery } = this.o.robot.hardware;
+    const still = { deg: 0, speed_deg_s: 0, held: false, coasting: false };
+    const measured = (type: string, i: number): Record<string, number | null> => {
+      if (type === "mpu6050") return { ...this.board.gyro(i) };
+      if (type === "digital") return { pressed: this.world.senseTouch() };
+      const cm = this.world.coneDistance();
+      return { distance_cm: cm <= ECHO_CM.max ? Math.max(ECHO_CM.min, cm) : null };
+    };
+    return {
+      motors: Object.fromEntries(Object.keys(motors).map((name, i) => [name, this.robot.shaft(i) ?? still])),
+      sensors: Object.fromEntries(Object.entries(sensors).map(([name, s], i) => [name, measured(s.type, i)])),
+      battery_v: battery ? this.robot.battery_v * battery.ratio : null,
+    };
+  }
   private bodyIn(world: World): WorldBody {
     const d = this.o.robot.profile.drivetrain,
       real = this.o.drive ?? {};
@@ -165,6 +218,7 @@ export class SimEsp32 implements WorldHost {
   tick(): void {
     if (this.teleports !== this.world.teleports) {
       this.teleports = this.world.teleports;
+      this.body.placed();
       this.board.resetGyros();
     }
     const t = this.o.now();

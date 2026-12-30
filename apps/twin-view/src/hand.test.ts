@@ -103,7 +103,8 @@ const meta = (boxes: Obstacle[]): RobotMeta =>
     id: "r1",
     name: null,
     drivetrain: null,
-    ports: { motors: {}, sensors: {} },
+    motors: {},
+    sensors: {},
     world: {
       name: "test",
       width: 200,

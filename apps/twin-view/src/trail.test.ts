@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { AUX, JOIN_CM, KIND, STEP_CM, TURN_STEP, TrailFeed, TrailPath, driveLimits, teleported } from "./trail";
 
+/** A robot of two drive motors that turn at most `max_deg_s`. */
+const driven = (wheel_diameter_cm: number, axle_track_cm: number, max_deg_s: number) => ({
+  drivetrain: { left: "x.l", right: "x.r", wheel_diameter_cm, axle_track_cm, forward_sign: 1 as const },
+  motors: { "x.l": { kind: "large" as const, max_deg_s }, "x.r": { kind: "large" as const, max_deg_s } },
+});
+
 const DEG = Math.PI / 180;
 const kindAt = (p: TrailPath, k: number) => p.aux[AUX * 2 * k + 2];
 const progAt = (p: TrailPath, k: number) => p.aux[AUX * 2 * k + 3]!;
@@ -114,11 +120,12 @@ describe("where the path breaks", () => {
     expect(p.count).toBe(1);
   });
 
-  const lim = driveLimits({ wheel_diameter_cm: 5.6, axle_track_cm: 12 });
-  test("the drive's limits come from the large motor's top speed", () => {
+  const lim = driveLimits(driven(5.6, 12, 1020));
+  test("the drive's limits come from its motors' top speed", () => {
     expect(lim.cm_s).toBeCloseTo((1020 / 360) * Math.PI * 5.6, 6);
     expect(lim.rad_s).toBeCloseTo((2 * lim.cm_s) / 12, 6);
-    expect(driveLimits(null)).toEqual({ cm_s: 0, rad_s: 0 });
+    expect(driveLimits(driven(5.6, 12, 510)).cm_s).toBeCloseTo(lim.cm_s / 2, 6);
+    expect(driveLimits({ drivetrain: null, motors: {} })).toEqual({ cm_s: 0, rad_s: 0 });
   });
 
   test("driving at full speed is a drive; a carry across the room, or time going back, is not", () => {
@@ -134,7 +141,9 @@ describe("where the path breaks", () => {
     // the world started again
     expect(teleported(a, { x: 50, y: 50, th: 0, t_ms: 0 }, lim)).toBe(true);
     // a robot with no drive cannot move itself
-    expect(teleported(a, { x: 55, y: 50, th: 0, t_ms: 2000 }, driveLimits(null))).toBe(true);
+    expect(teleported(a, { x: 55, y: 50, th: 0, t_ms: 2000 }, driveLimits({ drivetrain: null, motors: {} }))).toBe(
+      true,
+    );
   });
 });
 
@@ -179,7 +188,7 @@ describe("bounded memory", () => {
 
 describe("fed from the robot's states", () => {
   // the orugas' drive: 5.6 cm wheels on a 12 cm track
-  const lim = driveLimits({ wheel_diameter_cm: 5.6, axle_track_cm: 12 });
+  const lim = driveLimits(driven(5.6, 12, 1020));
   const feed = () => {
     const p = new TrailPath(2000, 0.15, 1.4);
     const f = new TrailFeed(p);

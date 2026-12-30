@@ -13,8 +13,9 @@ import { EXAMPLE, loadConfig, MAX_NAME, parseRobotName } from "../src/config";
 import { addCommand } from "../src/print-add";
 import { buildFleet, type Fleet } from "../src/sources";
 import { callTool } from "../src/tools";
-import { serveView, type ViewServer } from "../src/view";
+import { serveView, type ViewServer, viewTwins } from "../src/view";
 import { until } from "./client";
+import { brickOf } from "./twin";
 
 const tmp = mkdtempSync(join(tmpdir(), "spinecord-name-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -145,19 +146,14 @@ describe("what the person sees", () => {
   test("a named twin writes its name on the brick's screen once online; one without a name leaves it blank", async () => {
     const { fleet, events } = await fleetOf(["--twin", "--name", "Doña Tuerca"]);
     // the screen drops accents (ev3.display)
-    expect(fleet.bricks.get("r1-sim")!.peek().lcd).toEqual(["Dona Tuerca"]);
+    expect(brickOf(fleet).peek().lcd).toEqual(["Dona Tuerca"]);
     expect(events.filter((e) => e.ev === "greet_failed")).toEqual([]);
     const plain = await fleetOf(["--twin"]);
-    expect(plain.fleet.bricks.get("r1-sim")!.peek().lcd).toEqual([]);
+    expect(brickOf(plain.fleet).peek().lcd).toEqual([]);
   }, 15_000);
   test("the 3D page gets the name with each robot's meta; null without one", async () => {
     const { fleet, entry } = await fleetOf(["--twin", named]);
-    const twins = fleet.robots.map((r) => ({
-      id: r.id,
-      brick: fleet.bricks.get(r.id)!,
-      sim: fleet.sims.get(r.id)!,
-      robot: r,
-    }));
+    const twins = viewTwins(fleet);
     const view = serveView(twins, 0, { page: await buildViewPage(), log: () => {} });
     entry.view = view;
     const ws = new WebSocket(`${view.url.replace("http", "ws")}ws`, {

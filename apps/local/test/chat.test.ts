@@ -10,7 +10,7 @@ import { Chat, NoLogin, chatEnv, persona, robotName, systemPrompt, type Brain, t
 import { DEFAULT_CHAT_MODEL, DEFAULT_CHAT_USD, loadConfig } from "../src/config";
 import { buildFleet, type Fleet } from "../src/sources";
 import { callTool } from "../src/tools";
-import { serveView, type ViewServer } from "../src/view";
+import { serveView, type ViewServer, viewTwins } from "../src/view";
 import { until } from "./client";
 
 describe("--chat flags", () => {
@@ -107,12 +107,7 @@ async function rig(brain: FakeBrain, usd = 1) {
   const events: Record<string, unknown>[] = [];
   const log = (ev: string, fields?: Record<string, unknown>) => void events.push({ ev, ...fields });
   const fleet = await buildFleet(loadConfig(["--twin"]), { log });
-  const twins = fleet.robots.map((r) => ({
-    id: r.id,
-    brick: fleet.bricks.get(r.id)!,
-    sim: fleet.sims.get(r.id)!,
-    robot: r,
-  }));
+  const twins = viewTwins(fleet);
   let prompt = "";
   const chat = new Chat({
     robots: fleet.robots,
@@ -314,12 +309,7 @@ describe("without --chat", () => {
   test("hello carries no chat, and a chat message is an unknown action as before", async () => {
     const log = () => {};
     const fleet = await buildFleet(loadConfig(["--twin"]), { log });
-    const twins = fleet.robots.map((r) => ({
-      id: r.id,
-      brick: fleet.bricks.get(r.id)!,
-      sim: fleet.sims.get(r.id)!,
-      robot: r,
-    }));
+    const twins = viewTwins(fleet);
     const view = serveView(twins, 0, { page: await buildViewPage(), log, rateHz: 5 });
     const entry = { fleet, view, sockets: [] as WebSocket[] };
     open.push(entry);

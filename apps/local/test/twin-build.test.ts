@@ -13,6 +13,7 @@ import { SENSOR } from "../../twin-view/src/dims";
 import { eyeOffset, poseOfBody, rayEnd } from "../../twin-view/src/sensor-pose";
 import { moduleCm, sensorEye } from "../src/sensor-eyes";
 import { sensorRays } from "../src/view";
+import { brickOf } from "./twin";
 
 const tmp = mkdtempSync(join(tmpdir(), "spinecord-build-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -105,7 +106,7 @@ describe("a robot file's twin", () => {
       log: () => {},
     });
     try {
-      const brick = fleet.bricks.get("tracked-sim")!;
+      const brick = brickOf(fleet, "tracked-sim");
       expect(brick.ports).toEqual({ motors: { B: "large", C: "large" }, sensors: { "4": "ir" } });
       expect(brick.world.cfg.body).toEqual({ ...DEFAULT_BODY, ...TRACKED.twin.body });
       expect(brick.world.cfg.extensions.view).toEqual(TRACKED.twin.view);
@@ -151,7 +152,7 @@ describe("a robot file's twin", () => {
       const b = await tool("describe_device", { device: "ev3.B" });
       const speed = (b.data.channels as { name: string; range: number[] }[]).find((c) => c.name === "speed_deg_s")!;
       expect(speed.range).toEqual([-1560, 1560]);
-      const world = fleet.bricks.get("tracked-sim")!.world;
+      const world = brickOf(fleet, "tracked-sim").world;
       const x0 = world.pose.x;
       const r = await tool("drive", { distance_cm: 20, speed_pct: 40 });
       expect(r.ok).toBe(true);
@@ -326,7 +327,7 @@ describe("twin.unconfirmed: a draft twin says what nobody confirmed", () => {
       log: () => {},
     });
     try {
-      const brick = fleet.bricks.get("tracked-sim")!;
+      const brick = brickOf(fleet, "tracked-sim");
       expect(brick.world.cfg.extensions.view).toEqual({ ...TRACKED.twin.view, unconfirmed: ["B", "front"] });
       const loaded = await toolsOf(fleet.robots, "tracked-sim")("command_device", {
         device: "sim.world",
@@ -389,7 +390,7 @@ describe("twin.drive: the drivetrain as it physically is, apart from what the pr
       log: () => {},
     });
     try {
-      const world = fleet.bricks.get("orugas-sim")!.world;
+      const world = brickOf(fleet, "orugas-sim").world;
       const th0 = world.pose.th;
       const r = await toolsOf(fleet.robots, "orugas-sim")("turn", { angle_deg: 360, speed_pct: 40 });
       expect(r.ok).toBe(true);
@@ -451,7 +452,7 @@ describe("twin.drive: the drivetrain as it physically is, apart from what the pr
       { log: () => {} },
     );
     try {
-      const w = fleet.bricks.get("orugas-sim")!.world;
+      const w = brickOf(fleet, "orugas-sim").world;
       w.setPose({ x: w.cfg.width - w.cfg.body.front_cm - 3, y: w.cfg.height / 2, th: 0 });
       const r = await toolsOf(fleet.robots, "orugas-sim")("drive", { distance_cm: 20, speed_pct: 40 });
       expect(r.ok).toBe(true);
@@ -510,7 +511,7 @@ describe("the distance sensor's pose: the reading, the rays and the drawn sensor
       log: () => {},
     });
     try {
-      const w = fleet.bricks.get("orugas-sim")!.world;
+      const w = brickOf(fleet, "orugas-sim").world;
       const pose = poseOfBody(w.cfg.body);
       w.setPose({ x: 40, y: 75, th: 0 });
       const { o } = w.distanceSensorAxis();
@@ -553,7 +554,7 @@ describe("the distance sensor's pose: the reading, the rays and the drawn sensor
       log: () => {},
     });
     try {
-      const w = fleet.bricks.get("orugas-sim")!.world;
+      const w = brickOf(fleet, "orugas-sim").world;
       w.setPose({ x: 100, y: 40, th: Math.PI }); // facing the BASE end: its back looks toward the far wall
       const { o, th } = w.distanceSensorAxis();
       expect(o[0]).toBeCloseTo(100 + 12 + eye[0], 2); // behind the axle, on the side the robot backs toward

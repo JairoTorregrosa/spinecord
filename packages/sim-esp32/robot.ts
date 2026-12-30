@@ -30,7 +30,7 @@ export const GEAR_MOTOR: MotorModel = { tau_ms: 80, coast_ms: 600, brake_ms: 60,
 /** What the gyro chip reads at rest, deg/s: any MPU6050 has some, and the board finds it by itself. */
 export const GYRO_BIAS_DEG_S = 1.5;
 /** An MPU6050 filtered at 1 kHz gives a sample this often. */
-const GYRO_EVERY_US = 4 * MS;
+export const GYRO_EVERY_US = 4 * MS;
 const NO_ECHO_US = 40 * MS;
 const STORE_US = 5 * MS;
 const JOIN_US = 500 * MS;
@@ -42,6 +42,7 @@ interface Shaft {
   speed: number;
   in1: number;
   in2: number;
+  held: boolean; // it is driven, and what the wheels push against lets it turn less
   encoder: SingleEncoder | QuadratureEncoder;
 }
 
@@ -73,7 +74,7 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
     this.config = config;
     this.shafts = Object.values(config.hardware.motors).map((hw, i) => {
       const [deg, speed] = turns[i] ?? [0, 0];
-      const s = { hw, nature: this.natureOf(hw), deg: deg!, speed: speed!, in1: 0, in2: 0 };
+      const s = { hw, nature: this.natureOf(hw), deg: deg!, speed: speed!, in1: 0, in2: 0, held: false };
       const q = quarter(hw, deg!) & 3;
       const e = hw.encoder;
       const encoder =
@@ -137,6 +138,14 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
     return { state: "on", ip: "192.0.2.10" }; // of the documentation's network: no board is there
   }
 
+  /** What the shaft of `motor` really does, in the motor's own forward direction. null: no hello said what is wired. */
+  shaft(motor: number): { deg: number; speed_deg_s: number; held: boolean; coasting: boolean } | null {
+    const s = this.shafts[motor];
+    if (!s) return null;
+    const way = forward(s);
+    const coasting = s.speed !== 0 && driven(s) === "coast";
+    return { deg: s.deg * way + 0, speed_deg_s: s.speed * way + 0, held: s.held, coasting };
+  }
   get rolling(): boolean {
     return this.shafts.some((s) => s.speed !== 0);
   }
@@ -149,16 +158,7 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
   step(): void {
     this.t += MS;
     this.looks = 0;
-    const turned = this.shafts.map((s) => {
-      const power = s.in1 - s.in2;
-      const how: MotorDrive =
-        s.in1 >= 1 && s.in2 >= 1
-          ? "brake"
-          : power === 0 || Math.abs(power) * 100 < s.nature.dead_pct - 1e-6 // 1 - 0.8 is a hair under 0.2
-            ? "coast"
-            : { run: power * s.nature.rated_deg_s };
-      return motorStep(s.speed, how, 1, s.nature.rated_deg_s, s.nature);
-    });
+    const turned = this.shafts.map((s) => motorStep(s.speed, driven(s), 1, s.nature.rated_deg_s, s.nature));
     const names = Object.keys(this.config?.hardware.motors ?? {});
     const { pair } = this.config ?? {};
     const [l, r] = pair ? [names.indexOf(pair.left), names.indexOf(pair.right)] : [-1, -1];
@@ -169,6 +169,7 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
       const from = s.deg;
       s.deg += turned[i]!.d * share;
       s.speed = share < 1 ? 0 : turned[i]!.v;
+      s.held = share < 1 && typeof driven(s) !== "string";
       const side = i === l ? "left" : i === r ? "right" : undefined;
       if (this.unplugged !== side && !(side && this.unplugged === "both")) this.edges(s, from);
     });
@@ -189,6 +190,14 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
   }
 }
 
+/** What the driver's two inputs make of the motor. */
+const driven = (s: Shaft): MotorDrive => {
+  const power = s.in1 - s.in2;
+  if (s.in1 >= 1 && s.in2 >= 1) return "brake";
+  return power === 0 || Math.abs(power) * 100 < s.nature.dead_pct - 1e-6 // 1 - 0.8 is a hair under 0.2
+    ? "coast"
+    : { run: power * s.nature.rated_deg_s };
+};
 /** 1 when the shaft's positive direction drives the robot forward. */
 const forward = (s: Shaft): 1 | -1 => (s.hw.invert ? -1 : 1);
 // A slot (or a cycle of two channels) has four quarters. A shaft starts as far from the count ahead as from the one

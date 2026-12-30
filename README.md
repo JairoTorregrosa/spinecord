@@ -11,7 +11,7 @@ Talk to a LEGO EV3 robot through Claude. No robot? You get its twin in 3D, in yo
 | | What it is | What it does for you |
 |---|---|---|
 | **The MCP server** | How Claude reaches the real world: one fixed set of tools (look, move, stop) that Claude calls through MCP | Claude drives a real EV3 over USB. It can also borrow the camera, microphone and speaker of a phone or a computer ([how](docs/manual.md#peripheral-pages-devices-lent-by-a-browser)) |
-| **The 3D simulator** | Your robot's twin: an EV3 brick emulated in a room with walls, boxes, ramps and physics, drawn in a 3D page | Claude drives the twin with the same tools. You watch it, pick it up, put boxes in its way, and ask Claude for another map |
+| **The 3D simulator** | Your robot's twin: an EV3 brick, or a car with an ESP32, emulated in a room with walls, boxes, ramps and physics, drawn in a 3D page | Claude drives the twin with the same tools. You watch it, pick it up, put boxes in its way, and ask Claude for another map |
 
 The twin runs the same program spinecord uses for a real EV3, against a brick that exists only in the computer, so Claude uses the same tools on the screen and on the floor. One robot or the other, or both at once.
 
@@ -45,7 +45,7 @@ Say it in your own words, in your language:
 - "What do you see in front of you?"
 - "Stop."
 
-In the 3D page you can pick the robot up, put boxes in its way, press the buttons of its brick and change the camera.
+In the 3D page you can pick the robot up, put boxes in its way, press the buttons of its brick (an EV3's) and change the camera.
 
 ## Make it yours
 
@@ -74,7 +74,7 @@ Say to your coding agent: "spinecord does not work. Run its doctor and fix it."
 
 ## More
 
-A robot is described by one file, and `--robot <file>` starts the robot of that file with the driver it names ([how](docs/manual.md#choose-the-robots)).
+A robot is described by one file, and `--robot <file>` starts the robot of that file with the driver it names ([how](docs/manual.md#choose-the-robots)). The LEGO EV3 is one kind of robot; a car with an ESP32 is another ([how](docs/manual.md#a-robot-on-an-esp32)), and [Add a robot family](docs/add-a-robot-family.md) shows how to teach spinecord one more.
 
 Everything else is written for coding agents and developers: the [manual](docs/manual.md), [`AGENTS.md`](AGENTS.md), [`CONTRACT.md`](CONTRACT.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md).
 

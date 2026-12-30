@@ -3,6 +3,7 @@
 //   bun bench/page.ts --runs 7              more runs
 //   bun bench/page.ts --software            the page drawn by SwiftShader (a CPU renderer: a weak GPU's stand-in)
 //   bun bench/page.ts --throttle 4          the page's CPU slowed 4x (Chrome's own CPU throttling)
+//   bun bench/page.ts --robot <file>         another robot file's twin than the orugas
 //   bun bench/page.ts --chrome <path>       another Chrome or Edge
 // One line per metric: `<name> median=<v> min=<v> max=<v> n=<runs> <unit>`.
 // - server_ready / server_first_byte: `bun apps/local/main.ts --twin <orugas> --view` spawned, to its `ready` log
@@ -33,7 +34,7 @@ const PROFILE = value("--profile");
 /** `--shots <dir>`: screenshots of the page to compare before and after a change. */
 const SHOTS = value("--shots");
 const ROOT = join(import.meta.dir, "..");
-const ROBOT = join(ROOT, "deployments", "orugas", "robots", "orugas.json");
+const ROBOT = value("--robot") ?? join(ROOT, "deployments", "orugas", "robots", "orugas.json");
 const WORLD = join(ROOT, "deployments", "orugas", "worlds", "sala.json");
 const MAIN = join(ROOT, "apps", "local", "main.ts");
 const CHROME =

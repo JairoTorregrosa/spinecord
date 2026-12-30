@@ -14,6 +14,7 @@ import { buildFleet } from "../src/sources";
 import { logCall } from "../src/mcp";
 import { NEXT_ERR, NEXT_OK, TOOL, callTool } from "../src/tools";
 import { until } from "./client";
+import { brickOf } from "./twin";
 
 const PROFILE: RobotProfile = {
   id: "m1",
@@ -283,7 +284,7 @@ describe("a twin in this process", () => {
   test("shutdown mid-move leaves the simulated motors stopped", async () => {
     const fleet = await buildFleet(loadConfig([]), { log: () => {} });
     const robot = fleet.robots[0]!;
-    const brick = fleet.bricks.get(robot.id)!;
+    const brick = brickOf(fleet, robot.id);
     const move = callTool(fleet.robots, "drive", { robot_id: robot.id, distance_cm: 40, speed_pct: 20 });
     await until("the simulated wheels to turn", () => {
       brick.tick();
@@ -304,7 +305,7 @@ describe("a twin in this process", () => {
     for (const failure of ["silent", "unplugged"] as const) {
       const fleet = await buildFleet(loadConfig([]), { log: () => {} });
       const robot = fleet.robots[0]!;
-      const brick = fleet.bricks.get(robot.id)!;
+      const brick = brickOf(fleet, robot.id);
       const move = callTool(fleet.robots, "drive", {
         robot_id: robot.id,
         distance_cm: 40,
@@ -400,7 +401,8 @@ describe("shutdown", () => {
       { robot_id: "slow-sim", motors_stopped: true },
       { robot_id: "fast-sim", motors_stopped: true },
     ]);
-    for (const brick of fleet.bricks.values()) {
+    for (const id of fleet.twins.keys()) {
+      const brick = brickOf(fleet, id);
       brick.tick();
       expect(brick.busy()).toBe(false);
       const at = brick.tacho("B");
