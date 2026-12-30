@@ -16,6 +16,7 @@ import type {
   Limits,
   ProgramNode,
   Provider,
+  ProviderLoop,
   Reading,
   RobotActivity,
   RobotProfile,
@@ -219,6 +220,9 @@ function clampFields(
 export function createRuntime(opts: RuntimeOptions): LocalRuntime {
   return new RuntimeImpl(opts);
 }
+
+/** The loop of a provider whose devices are signals only (a page's hub): it drives nothing. */
+const inputsOnlyLoop = (l: ProviderLoop): boolean => l.runs_on === "host" && l.inputs === "pushed";
 
 class RuntimeImpl implements LocalRuntime {
   private readonly prof: RobotProfile;
@@ -2141,8 +2145,8 @@ class RuntimeImpl implements LocalRuntime {
     // a provider of inputs only (a page's hub) drives nothing, so it never says where a loop runs
     const loops = this.local
       .map((p) => p.loop)
-      .filter((l) => l !== undefined && !(l.runs_on === "host" && l.inputs === "pushed"))
-      .map((l) => l!);
+      .filter((l) => l !== undefined)
+      .filter((l) => !inputsOnlyLoop(l));
     if (!loops.length) return null;
     const host = loops.filter((l) => l.runs_on === "host");
     if (host.length === loops.length)
@@ -2150,6 +2154,12 @@ class RuntimeImpl implements LocalRuntime {
     return { runs_on: loops[0]!.runs_on, max_rate_hz: loops[0]!.max_rate_hz };
   }
   planLoop(spec: unknown): PlannedLoop {
+    const noLoops = () =>
+      rerr(
+        "unsupported",
+        "this robot runs no loops: no change to the spec makes run_loop work on it. Nothing was sent. Give a move an until condition to react inside it, or send the steps as a run_program.",
+      );
+    if (!this.local.some((p) => p.loop)) throw noLoops();
     const issues = validateLoop(spec);
     if (issues.length) throw rerr("invalid_argument", issues.map((i) => `${i.path}: ${i.message}`).join("; "));
     const loop = spec as LoopSpec;
@@ -2221,7 +2231,7 @@ class RuntimeImpl implements LocalRuntime {
     });
     // the devices decide the executor: all on host providers → the runtime, at the slowest of their rates
     const names = Object.keys(loop.signals);
-    const inputsOnly = [...used].filter(([p]) => p.loop?.runs_on === "host" && p.loop.inputs === "pushed");
+    const inputsOnly = [...used].filter(([p]) => p.loop && inputsOnlyLoop(p.loop));
     for (const [p, u] of inputsOnly) {
       // a page moves nothing: its devices are signals, never outputs
       const o = u.outputs[0];
@@ -2251,11 +2261,14 @@ class RuntimeImpl implements LocalRuntime {
         ...u.outputs.map((i) => loop.outputs[i]!.device),
       ].join(", ");
     for (const [p, u] of used)
-      if (!p.loop)
+      if (!p.loop) {
+        const able = this.local.filter((q) => q.loop && !inputsOnlyLoop(q.loop)).map((q) => q.id);
+        if (!able.length) throw noLoops();
         throw rerr(
           "unsupported",
-          `provider ${p.id} runs no loops, and the loop names its devices (${named(u)}). describe_robot gives where a loop runs.`,
+          `provider ${p.id} runs no loops, and the loop names its devices (${named(u)}). On this robot only devices of ${able.join(", ")} take part in a loop. Nothing was sent.`,
         );
+      }
     // a loop on a device: every device it names is of that provider, which runs the whole loop by itself
     if (onDevice) {
       const [p] = onDevice;

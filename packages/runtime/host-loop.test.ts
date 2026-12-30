@@ -218,6 +218,9 @@ describe("the host executor", () => {
     expect(code(spec({ signals: { x: { device: "mock.color", channel: "reflected_pct" } } }))?.code).toBe(
       "unsupported",
     );
+    expect(() => rt.planLoop(spec({ signals: { x: { device: "mock.color", channel: "reflected_pct" } } }))).toThrow(
+      "only devices of h take part in a loop",
+    );
     expect(code({ ...spec(), rate_hz: "fast" } as unknown as LoopSpec)?.code).toBe("invalid_argument");
     expect(host.writes).toEqual([]);
   });
@@ -307,5 +310,7 @@ describe("the host executor", () => {
     expect(((await none.call("describe_robot", {}, new AbortController().signal)).data as { loop: unknown }).loop).toBe(
       null,
     );
+    // before the spec is read: mending it one refusal at a time leads nowhere
+    expect(() => none.planLoop({ rate_hz: "fast" })).toThrow(/this robot runs no loops.*until/);
   });
 });
