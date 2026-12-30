@@ -17,7 +17,7 @@ import { Occupancy } from "./layout";
 import { loadReal } from "./meshes";
 import { lookOf, type Look } from "./look";
 import type { RobotBody, RobotModel } from "./bodies";
-import { contactShadow } from "./contact-shadow";
+import { contactShadow, footprintPatch } from "./contact-shadow";
 import { byPort, ev3Meta, portOf, type Ev3Meta } from "./ev3-ports";
 import { boxOf, disposeKit, makeKit, mergeKit, orient, P, pointOf } from "./parts";
 
@@ -148,7 +148,7 @@ function buildRobot(meta: Ev3Meta, look: Look): RobotModel {
   for (const b of acc.boxes) occ.add(b);
   const devices = buildDevices(kit, meta, look, mount, occ);
 
-  contactShadow(kit, body);
+  contactShadow(kit, [footprintPatch(body)]);
 
   mergeKit(kit);
   // the real meshes come after: the robot is drawn now from its procedural parts, each replaced as its mesh arrives

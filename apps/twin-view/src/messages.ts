@@ -22,7 +22,7 @@ export interface Obstacle extends Box {
 }
 
 /** The bodies the page can draw a robot with (src/bodies.ts has one model for each); a robot's family names its own. */
-export const BODY_NAMES = ["ev3"] as const;
+export const BODY_NAMES = ["ev3", "esp32-car"] as const;
 export type BodyName = (typeof BODY_NAMES)[number];
 
 /** How a body looks: the `extensions.view` section of a world file, read by the page (src/look.ts). */

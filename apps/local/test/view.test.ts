@@ -22,6 +22,9 @@ import { VIEW_ACTIONS_PER_S, VIEW_MESSAGE_MAX, sensorRays, serveView, type ViewS
 import { startServer, until, type TestServer } from "./client";
 import { brickOf } from "./twin";
 
+const EXAMPLES = join(import.meta.dir, "..", "..", "..", "deployments", "example", "robots");
+const CAR = join(EXAMPLES, "car.json");
+
 describe("--view flags", () => {
   test("--view alone shows the example twin on the default port; --view-port picks another", () => {
     const c = loadConfig(["--view"]);
@@ -679,4 +682,159 @@ test("the page's preview of where the robot fits agrees with the world's own rul
     if (mine === "box") hits++;
   }
   expect(hits).toBeGreaterThan(50);
+});
+
+describe("a car with an ESP32", () => {
+  const robot_id = "car-sim";
+  test("hello says what it has and nothing of an EV3's: its real wheels, its discs, its sensors, no panel", async () => {
+    const raw = JSON.parse(readFileSync(CAR, "utf8"));
+    raw.twin.drive = { wheel_diameter_cm: 6.2 }; // what the wheels are, where the profile believes 6.5
+    raw.hardware.motors.right.encoder = { a: 35, b: 14, counts_per_rev: 1440 };
+    raw.hardware.battery = { pin: 36, ratio: 4, low_v: 6 };
+    const dir = mkdtempSync(join(tmpdir(), "view-car-"));
+    const file = join(dir, "car.json");
+    writeFileSync(file, JSON.stringify(raw));
+    try {
+      const { connect } = await rig(50, ["--twin", file]);
+      const p = await connect();
+      const hello = await p.next<Extract<ServerMessage, { t: "hello" }>>((m) => m.t === "hello", 0);
+      expect(hello.robots[0]).toMatchObject({
+        id: robot_id,
+        body: "esp32-car",
+        panel: false,
+        drivetrain: {
+          left: "esp32.left",
+          right: "esp32.right",
+          wheel_diameter_cm: 6.2,
+          axle_track_cm: 13.8,
+          forward_sign: 1,
+        },
+        sensors: { "esp32.front": "ultrasonic", "esp32.gyro": "gyro" },
+        world: { look: null, body: { front_cm: 8, back_cm: 13, half_width_cm: 8.2, distance_sensor_x_cm: 8 } },
+      });
+      expect(hello.robots[0]!.motors).toEqual({
+        "esp32.left": { kind: "gear", max_deg_s: 1200, slots: 20 },
+        "esp32.right": { kind: "gear", max_deg_s: 1200 },
+      });
+      const s = await p.state(robot_id);
+      expect(s).not.toHaveProperty("panel");
+      expect(s.battery).toEqual({ v: 7.2 }); // it knows its volts, not how full that is
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the state follows the drive, and says what the tools read; a hand's turn reaches its gyro", async () => {
+    const { connect, tool, fleet } = await rig(50, ["--twin", CAR]);
+    const p = await connect();
+    const from = p.got.length;
+    const drive = await tool("drive", { robot_id, distance_cm: 20 });
+    expect(drive.ok).toBe(true);
+    const states = p.got.slice(from).flatMap((m) => (m.t === "state" ? m.robots : []));
+    expect(Math.max(...states.map((s) => s.motors["esp32.left"]!.speed_pct))).toBeGreaterThan(15);
+    const at = await p.state(robot_id);
+    // the shaft's own angle: as far as the robot rolled on a 6.5 cm wheel, a slip of a few hundredths apart
+    const rolled = (at.motors["esp32.left"]!.tacho_deg * Math.PI * 6.5) / 360;
+    expect(Math.abs(rolled - (at.pose.x - 60))).toBeLessThan(0.08 * rolled);
+    const read = async (device: string, channel: string) =>
+      (await tool("read_device", { robot_id, device, channels: [channel] })).data.readings[0].value;
+    const cm = at.sensors["esp32.front"]!.readings.distance_cm as number;
+    expect(Math.abs(cm - (await read("esp32.front", "distance_cm")))).toBeLessThan(2);
+    // the mark of the echo is where the reading comes from, and the rays leave the drawn sensor
+    expect(at.rays.ultrasonic!.echo!.cm).toBeCloseTo(cm, 0);
+    expect(at.rays.from).toEqual({ x_cm: 8, y_cm: 0, z_cm: 6, yaw_deg: 0 });
+    expect([at.rays.ir, at.rays.color]).toEqual([null, null]);
+
+    const before = await read("esp32.gyro", "angle_deg");
+    expect(
+      await p.act({ t: "carry", id: robot_id, x: 60, y: 60, heading_deg: at.pose.heading_deg + 90 }),
+    ).toMatchObject({
+      ok: true,
+    });
+    await until("the gyro feels it", async () => Math.abs((await read("esp32.gyro", "angle_deg")) - before - 90) < 2);
+    expect((await p.state(robot_id)).sensors["esp32.gyro"]!.readings.angle_deg).toBeCloseTo(before + 90, -1);
+    // put back at the start, it counts from there
+    expect(await p.act({ t: "restore", id: robot_id })).toMatchObject({ ok: true });
+    expect(fleet.twins.get(robot_id)!.host.world.pose.x).toBe(60);
+    await until("the gyro is at 0", async () => Math.abs(await read("esp32.gyro", "angle_deg")) < 1);
+  });
+
+  test("no echo is null, and an echo past the EV3's range is one for this sensor", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "view-hall-"));
+    const hall = (name: string, width_cm: number) => {
+      const file = join(dir, `${name}.json`);
+      const start = { x: 30, y: 100, heading_deg: 0 };
+      writeFileSync(
+        file,
+        JSON.stringify({ schema: "spinecord/world@1", name, arena: { width_cm, height_cm: 200 }, start }),
+      );
+      return file;
+    };
+    try {
+      for (const [width, cm] of [
+        [368, 330],
+        [800, null],
+      ] as const) {
+        const { connect } = await rig(50, ["--twin", CAR, "--world", hall(`hall-${width}`, width)]);
+        const s = await (await connect()).state(robot_id);
+        const seen = s.sensors["esp32.front"]!.readings.distance_cm;
+        if (cm === null) expect([seen, s.rays.ultrasonic!.echo]).toEqual([null, null]);
+        else {
+          expect(seen).toBeCloseTo(cm, 0);
+          expect(s.rays.ultrasonic!.echo!.cm).toBeCloseTo(cm, 0);
+          expect(Math.max(...s.rays.ultrasonic!.rays.map((r) => r.cm))).toBeGreaterThan(300);
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a button is refused: it has none, and nothing else of the page changes", async () => {
+    const { connect } = await rig(50, ["--twin", CAR]);
+    const p = await connect();
+    expect(await p.act({ t: "button", id: robot_id, button: 2, down: true })).toMatchObject({
+      ok: false,
+      code: "invalid",
+      error: "car-sim has no buttons",
+    });
+    p.ws.close(); // a page that goes lets go of what it held: here, nothing
+    const again = await connect();
+    expect((await again.state(robot_id)).link).toBe("online");
+  });
+
+  test("beside an EV3, each with its own body, and a family without one refused by name", async () => {
+    const r1 = join(EXAMPLES, "r1.json"),
+      world = join(import.meta.dir, "..", "examples", "room.json");
+    const dir = mkdtempSync(join(tmpdir(), "view-both-"));
+    const file = join(dir, "both.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        robots: [
+          { source: "twin", robot: r1, world },
+          { source: "twin", robot: CAR, world },
+        ],
+      }),
+    );
+    try {
+      const { connect, fleet } = await rig(50, ["--config", file]);
+      const p = await connect();
+      const hello = await p.next<Extract<ServerMessage, { t: "hello" }>>((m) => m.t === "hello", 0);
+      expect(hello.robots.map((r) => [r.id, r.body, r.panel])).toEqual([
+        ["r1-sim", "ev3", true],
+        ["car-sim", "esp32-car", false],
+      ]);
+      const [ev3, car] = [await p.state("r1-sim"), await p.state(robot_id)];
+      expect([ev3.panel !== undefined, car.panel !== undefined]).toEqual([true, false]);
+      const twin = fleet.twins.get(robot_id)!;
+      const as = (change: object) => ({ ...fleet, twins: new Map([[robot_id, { ...twin, ...change }]]) });
+      expect(() => viewTwins(as({ body: undefined }))).toThrow("cannot draw car-sim: its family gives it no body");
+      expect(() => viewTwins(as({ body: "hovercraft" }))).toThrow(
+        'cannot draw car-sim: the page has no body named "hovercraft" (ev3, esp32-car)',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

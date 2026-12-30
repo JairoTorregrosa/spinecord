@@ -109,6 +109,7 @@ class Refused extends Error {
 
 const r2 = (v: number) => Math.round(v * 100) / 100 + 0;
 const r1 = (v: number) => Math.round(v * 10) / 10 + 0;
+const rounded = (v: number | number[] | null) => (typeof v === "number" ? r2(v) : v);
 const DEG = 180 / Math.PI;
 
 function shape(w: World): WorldShape {
@@ -203,8 +204,13 @@ function state(t: ViewTwin): RobotState {
     motors: Object.fromEntries(
       Object.entries(p.motors).map(([id, m]) => [id, { ...m, tacho_deg: r1(m.tacho_deg), speed_pct: r1(m.speed_pct) }]),
     ),
-    sensors: p.sensors,
-    ...(p.battery && { battery: p.battery }),
+    sensors: Object.fromEntries(
+      Object.entries(p.sensors).map(([id, { kind, readings }]) => [
+        id,
+        { kind, readings: Object.fromEntries(Object.entries(readings).map(([c, v]) => [c, rounded(v)])) },
+      ]),
+    ),
+    ...(p.battery && { battery: { ...p.battery, v: r2(p.battery.v) } }),
     ...(t.view.panel && { panel: t.view.panel.peek() }),
     rays: sensorRays(w, Object.values(t.view.meta().sensors), t.view.echo_cm),
     t_ms: Math.round(w.t_ms),

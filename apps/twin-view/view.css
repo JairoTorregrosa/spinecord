@@ -435,6 +435,13 @@ body:has(#pip:not([hidden])) .tools {
 .port.named {
   grid-template-columns: 1fr auto;
 }
+.port.named .what > span:not(.tag) {
+  display: block;
+  white-space: nowrap;
+}
+.port.named .tag {
+  margin-left: 0;
+}
 .speed {
   display: flex;
   align-items: baseline;

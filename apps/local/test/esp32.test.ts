@@ -85,8 +85,8 @@ describe("configured", () => {
       expect(start("--twin", CAR)).not.toThrow(); // a twin's board has a token of its own
     });
   });
-  test("a twin of it has no 3D body yet, and says so", () => {
-    expect(() => loadConfig(["--twin", CAR, "--view"])).toThrow('no body for a robot of driver "esp32"');
+  test("the 3D page has a body for its twin", () => {
+    expect(loadConfig(["--twin", CAR, "--view"]).view).not.toBeNull();
   });
   test("a twin that would have to guess is refused, naming the file and the field; what the car really is reaches it", async () => {
     const car = JSON.parse(readFileSync(CAR, "utf8"));

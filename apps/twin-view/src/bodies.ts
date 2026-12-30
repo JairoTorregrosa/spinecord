@@ -1,6 +1,7 @@
 // The robots this page can draw, by the name a robot's family gives its body (src/messages.ts BODY_NAMES): one model
 // each, with the words that are its own. Everything else on the page is the same for all of them.
 import type * as THREE from "three";
+import { carBody } from "./car";
 import type { BodyName, RobotMeta, RobotState } from "./messages";
 import { ev3Body } from "./model";
 
@@ -27,7 +28,7 @@ export interface RobotBody {
   build(m: RobotMeta): RobotModel;
 }
 
-const BODIES: Record<BodyName, RobotBody> = { ev3: ev3Body };
+const BODIES: Record<BodyName, RobotBody> = { ev3: ev3Body, "esp32-car": carBody };
 
 /** The body of this name; throws, naming the known ones, for any other. */
 export function bodyOf(name: string): RobotBody {

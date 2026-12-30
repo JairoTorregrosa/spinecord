@@ -78,8 +78,9 @@ export function chip(id: string, c: Chip): void {
 const MOTOR: Record<MotorMeta["kind"], string> = { large: "Grande", medium: "Mediano", gear: "Motorreductor" };
 /** How a device's row begins: the port printed on the robot and what is there, or the device's own name. */
 function what(device: string, port: string | null, kind: string, does: string, tags = ""): string {
-  const name = port === null ? [device.slice(device.indexOf(".") + 1), does || kind] : [kind, does];
-  return `${port === null ? "" : `<span class="id">${port}</span>`}<span class="what"><b>${esc(name[0]!)}</b>${name[1] ? ` · ${name[1]}` : ""}${tags}</span>`;
+  if (port === null)
+    return `<span class="what"><b>${esc(device.slice(device.indexOf(".") + 1))}</b><span>${does || kind}</span>${tags}</span>`;
+  return `<span class="id">${port}</span><span class="what"><b>${kind}</b>${does ? ` · ${does}` : ""}${tags}</span>`;
 }
 const empty = (port: string | null) =>
   `<div class="port empty"><span class="id">${port ?? ""}</span><span class="what">vacío</span><span></span></div>`;
