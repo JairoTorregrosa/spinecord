@@ -29,7 +29,7 @@ import { PROVIDER_CHECKS, runCheck } from "../../protocol/conformance";
 for (const c of PROVIDER_CHECKS) test(c.name, () => runCheck(c, rig));
 ```
 
-`rig` builds a fresh `ProviderRig`: the provider, its clock, and what the test can do to the device (hold the wheels, close the link). The car's is `packages/sim-esp32/test/conformance.test.ts`, on its emulated board. A test's room comes from `packages/sim-world/testkit.ts`.
+`rig` builds a fresh `ProviderRig`: the provider, its clock, and what the test can do to the device (hold the wheels, close the link). The car's is `packages/sim-esp32/test/conformance.test.ts`, on its emulated board. A test's room comes from `packages/sim-world/testkit.ts`. Its clock is one of your own: `packages/sim-<x>` may not import the `FakeClock` of `packages/runtime`, so copy the `TestClock` of `packages/sim-esp32/testkit.ts`, whose time moves when somebody sleeps.
 
 ## 3. The adapter
 

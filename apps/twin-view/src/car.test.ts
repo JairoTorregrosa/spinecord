@@ -203,6 +203,23 @@ describe("what turns", () => {
     const top = new THREE.Vector3(0, 1, 0).applyEuler(wheel.rotation); // a quarter turn forward
     expect(top.x).toBeCloseTo(1, 6);
   });
+  test("the caster rolls as far as the wheels, the same way", () => {
+    const m = build();
+    const angles = () => {
+      const out = new Map<THREE.Object3D, number>();
+      for (const child of m.group.children)
+        child.traverse((x) => void (x.parent !== m.group && out.set(x, x.rotation.z)));
+      return out;
+    };
+    const before = angles();
+    m.update(state(), { "esp32.left": 80, "esp32.right": 100 }, 0);
+    m.group.updateMatrixWorld(true);
+    const rolled = [...angles()].filter(([x, z]) => z !== before.get(x));
+    expect(rolled).toHaveLength(1);
+    const [wheel, z] = rolled[0]!;
+    const radius = wheel.getWorldPosition(new THREE.Vector3()).y; // it stands on the floor
+    expect(-z * radius).toBeCloseTo(90 * DEG * 3.25, 2);
+  });
   test("a disc has the slots the file counts, and a motor without a disc has none", () => {
     const own = (slots?: number) => {
       const motors = { "esp32.left": gear(slots), "esp32.right": gear(slots) };
@@ -290,4 +307,18 @@ test("a car that stands still is not drawn again: nothing of it or of its rays c
     if (mat?.transparent && mat.side === THREE.DoubleSide && !mat.forceSinglePass) twoPass.push(mat.type);
   });
   expect(twoPass).toEqual([]);
+});
+
+test("a car that leaves the page frees what it was drawn with", () => {
+  const m = build();
+  const held = new Set<THREE.BufferGeometry | THREE.Material>();
+  m.group.traverse((o) => {
+    const { geometry, material } = o as THREE.Mesh;
+    if (geometry) held.add(geometry).add(material as THREE.Material);
+  });
+  expect(held.size).toBeGreaterThan(20);
+  for (const x of held)
+    (x as THREE.EventDispatcher<{ dispose: object }>).addEventListener("dispose", () => held.delete(x));
+  m.dispose();
+  expect([...held].map((x) => x.type)).toEqual([]);
 });

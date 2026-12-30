@@ -625,6 +625,8 @@ describe("the view listener", () => {
     const moved = await p.state();
     expect(moved.pose.x).toBeGreaterThan(68);
     expect(p.got.slice(from).some((m) => m.t === "state" && m.robots[0]!.motors["ev3.B"]!.speed_pct > 0)).toBe(true);
+    // a tone is sent once, however many states follow it
+    expect(p.got.filter((m) => m.t === "tone")).toHaveLength(1);
   });
 });
 
@@ -688,7 +690,7 @@ describe("a car with an ESP32", () => {
   const robot_id = "car-sim";
   test("hello says what it has and nothing of an EV3's: its real wheels, its discs, its sensors, no panel", async () => {
     const raw = JSON.parse(readFileSync(CAR, "utf8"));
-    raw.twin.drive = { wheel_diameter_cm: 6.2 }; // what the wheels are, where the profile believes 6.5
+    raw.twin.drive = { wheel_diameter_cm: 6.2, axle_track_cm: 13.1 }; // what it is, where the profile believes 6.5 and 13.8
     raw.hardware.motors.right.encoder = { a: 35, b: 14, counts_per_rev: 1440 };
     raw.hardware.battery = { pin: 36, ratio: 4, low_v: 6 };
     const dir = mkdtempSync(join(tmpdir(), "view-car-"));
@@ -706,7 +708,7 @@ describe("a car with an ESP32", () => {
           left: "esp32.left",
           right: "esp32.right",
           wheel_diameter_cm: 6.2,
-          axle_track_cm: 13.8,
+          axle_track_cm: 13.1,
           forward_sign: 1,
         },
         sensors: { "esp32.front": "ultrasonic", "esp32.gyro": "gyro" },

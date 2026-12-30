@@ -12,7 +12,7 @@ class El {
 const els = new Map<string, El>();
 const g = globalThis as Record<string, any>;
 g.matchMedia ??= () => ({ matches: false, addEventListener() {} });
-const { ports, speedCmS } = await import("./hud");
+const { ports, showControls, speedCmS, stateOf } = await import("./hud");
 const doc = {
   getElementById: (id: string) => els.get(id) ?? els.set(id, new El()).get(id)!,
   querySelectorAll: () => [],
@@ -99,4 +99,23 @@ test("an EV3: its ports as printed, an empty one too, its screen, and no speed r
   expect(el("speed").hidden).toBe(true);
   expect(el("lcd").textContent).toBe("hola");
   expect(el("battery").innerHTML).toContain("90 %");
+});
+
+test("a screen and buttons only for a robot with a panel", () => {
+  const hidden = () => [el("lcd").hidden, el("pad").hidden, el("speed").hidden];
+  showControls({ ...car, panel: false });
+  expect(hidden()).toEqual([true, true, true]);
+  showControls({ ...car, panel: true });
+  expect(hidden()).toEqual([false, false, true]);
+  showControls(null);
+  expect(hidden()).toEqual([true, true, true]);
+});
+test("the panel takes the state of the robot in focus, never another's", () => {
+  const states = [
+    { ...carState(1, 1), id: "car-sim" },
+    { ...carState(2, 2), id: "r1-sim" },
+  ];
+  expect(stateOf(states, "r1-sim")).toBe(states[1]!);
+  expect(stateOf(states, "gone")).toBeNull();
+  expect(stateOf(states, undefined)).toBeNull();
 });

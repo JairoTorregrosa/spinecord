@@ -109,6 +109,15 @@ export function speedCmS(m: RobotMeta, s: RobotState): number | null {
   return (((deg_s(d.left) + deg_s(d.right)) / 2) * d.forward_sign * Math.PI * d.wheel_diameter_cm) / 360;
 }
 
+/** The state of the robot in focus among those of a message, never another robot's. */
+export const stateOf = (states: readonly RobotState[], focus: string | undefined): RobotState | null =>
+  states.find((s) => s.id === focus) ?? null;
+/** Only the controls this robot has: a screen and buttons with a panel, and its speed once a state says it. */
+export function showControls(r: RobotMeta | null): void {
+  $("lcd").hidden = $("pad").hidden = !r?.panel;
+  $("speed").hidden = true;
+}
+
 /** The robot's panel. `port`: what is printed by the port a device is on; `role`: what a motor does on this robot. */
 export function ports(
   m: RobotMeta,
