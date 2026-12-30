@@ -1,6 +1,6 @@
 // The firmware core built for this computer (firmware/esp32/host), as a Peer.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Peer } from "./run.ts";
 
@@ -20,17 +20,52 @@ export function findCompiler(): string | null {
   return ["g++", "clang++", "c++"].find((cxx) => works(cxx) && !target(cxx).includes("msvc")) ?? null;
 }
 
-/** Compiles host/main.cpp into `dir` and returns the program's path. */
-export function buildHost(cxx: string, dir: string, flags: string[] = []): string {
+/** Compiles C++ sources into a program in `dir` and returns its path. */
+function build(cxx: string, dir: string, name: string, args: string[]): string {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const windows = process.platform === "win32";
-  const out = join(dir, windows ? "firmware-host.exe" : "firmware-host");
-  const args = ["-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror", ...flags, "-o", out, join(HOST, "main.cpp")];
+  const out = join(dir, windows ? `${name}.exe` : name);
+  const all = ["-std=c++17", "-O1", ...args, "-o", out];
   // MinGW's runtime is not on PATH when bun starts the program
-  if (windows) args.push("-static");
-  const r = spawnSync(cxx, args, { encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`${cxx} ${args.join(" ")} failed:\n${r.stderr || String(r.error)}`);
+  if (windows) all.push("-static");
+  const r = spawnSync(cxx, all, { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`${cxx} ${all.join(" ")} failed:\n${r.stderr || String(r.error)}`);
   return out;
+}
+const STRICT = ["-Wall", "-Wextra", "-Werror"];
+
+/** Compiles host/main.cpp into `dir` and returns the program's path. */
+export function buildHost(cxx: string, dir: string, flags: string[] = []): string {
+  return build(cxx, dir, "firmware-host", [...STRICT, ...flags, join(HOST, "main.cpp")]);
+}
+
+/** Compiles hal_esp32/ against the board of host/board, and returns the path of the program that checks it. */
+export function buildBoard(cxx: string, dir: string, flags: string[] = []): string {
+  const hal = join(HOST, "..", "hal_esp32");
+  const sources = ["main.cpp", "gyro.cpp", "net.cpp", "serial.cpp"].map((file) => join(hal, file));
+  const include = `-I${join(HOST, "board", "arduino")}`;
+  return build(cxx, dir, "board", [
+    ...STRICT,
+    ...flags,
+    "-pthread",
+    include,
+    join(HOST, "board", "board_test.cpp"),
+    ...sources,
+  ]);
+}
+
+/** Whether this compiler makes a program with threads and these flags that runs here. */
+export function runsThreads(cxx: string, dir: string, flags: string[]): boolean {
+  const source = join(dir, "threads.cpp");
+  writeFileSync(
+    source,
+    "#include <mutex>\n#include <thread>\nint main() { std::mutex m; std::thread([&] { m.lock(); }).join(); }\n",
+  );
+  try {
+    return spawnSync(build(cxx, dir, "threads", [...flags, "-pthread", source])).status === 0;
+  } catch {
+    return false;
+  }
 }
 
 export class HostPeer implements Peer {

@@ -1,7 +1,7 @@
 // The USB serial port and the provisioning in NVS, both slow, in one task on core 0.
-#include <Preferences.h>
-
 #include "board.h"
+
+#include <nvs.h>
 
 namespace board::serial {
 namespace {
@@ -19,12 +19,16 @@ Provision incoming{};
 bool forget = false;
 
 bool write() {
-  Preferences p;
-  if (!p.begin(kSpace, false)) return false;
-  const bool ok = forget ? !p.isKey(kKey) || p.remove(kKey) : p.putBytes(kKey, &incoming, sizeof incoming) == sizeof incoming;
-  p.end();
+  // NVS only marks what it replaces or erases: purged, the flash holds no password and no token that is not in use
+  nvs_handle_t space;
+  if (nvs_open(kSpace, NVS_READWRITE, &space) != ESP_OK) return false;
+  esp_err_t done = forget ? nvs_erase_key(space, kKey) : nvs_set_blob(space, kKey, &incoming, sizeof incoming);
+  if (forget && done == ESP_ERR_NVS_NOT_FOUND) done = ESP_OK;
+  if (done == ESP_OK) done = nvs_purge_all(space);
+  if (done == ESP_OK) done = nvs_commit(space);
+  nvs_close(space);
   incoming = Provision{};
-  return ok;
+  return done == ESP_OK;
 }
 
 void run(void*) {
@@ -82,10 +86,11 @@ Progress stored() {
 }
 
 bool load(Provision* p) {
-  Preferences store;
-  if (!store.begin(kSpace, true)) return false;  // nothing was ever stored
-  const bool ok = store.getBytesLength(kKey) == sizeof *p && store.getBytes(kKey, p, sizeof *p) == sizeof *p;
-  store.end();
+  nvs_handle_t space;
+  if (nvs_open(kSpace, NVS_READONLY, &space) != ESP_OK) return false;  // nothing was ever stored
+  size_t n = sizeof *p;
+  const bool ok = nvs_get_blob(space, kKey, p, &n) == ESP_OK && n == sizeof *p;
+  nvs_close(space);
   return ok;
 }
 

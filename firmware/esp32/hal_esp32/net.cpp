@@ -30,7 +30,7 @@ bool named = false;
 uint32_t asked_ms = 0;  // when the network was last asked for, or last there
 
 void leave() {
-  if (listener >= 0) ::close(listener);
+  if (listener >= 0) lwip_close(listener);
   listener = -1;
   if (named) MDNS.end();
   named = false;
@@ -49,16 +49,16 @@ void join() {
   state = Wifi::Joining;
   asked_ms = millis();
 
-  listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  listener = lwip_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   sockaddr_in at{};
   at.sin_family = AF_INET;
   at.sin_port = htons(kPort);
   at.sin_addr.s_addr = htonl(INADDR_ANY);
   const int yes = 1;
-  setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
-  if (listener < 0 || bind(listener, reinterpret_cast<sockaddr*>(&at), sizeof at) != 0 || listen(listener, 2) != 0)
+  lwip_setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+  if (listener < 0 || lwip_bind(listener, reinterpret_cast<sockaddr*>(&at), sizeof at) != 0 || lwip_listen(listener, 2) != 0)
     die("TCP does not listen");
-  fcntl(listener, F_SETFL, O_NONBLOCK);
+  lwip_fcntl(listener, F_SETFL, O_NONBLOCK);
 }
 
 void watchWifi() {
@@ -79,25 +79,25 @@ void lost(int conn) {
 }
 
 void welcome() {
-  const int fd = accept(listener, nullptr, nullptr);
+  const int fd = lwip_accept(listener, nullptr, nullptr);
   if (fd < 0) return;
   for (int i = 1; i < kMaxConns; i++) {
     if (clients[i].fd >= 0) continue;
     const int yes = 1;
-    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
-    fcntl(fd, F_SETFL, O_NONBLOCK);
+    lwip_setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
+    lwip_fcntl(fd, F_SETFL, O_NONBLOCK);
     clients[i].fd = fd;
     clients[i].gone = false;
     clients[i].lines.reset();
     fromNet.post(Event::Connect, i, "", 0, portMAX_DELAY);
     return;
   }
-  ::close(fd);
+  lwip_close(fd);
 }
 
 void receive(int conn) {
   char in[512];
-  const int n = recv(clients[conn].fd, in, sizeof in, 0);
+  const int n = lwip_recv(clients[conn].fd, in, sizeof in, 0);
   if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
   if (n <= 0) return lost(conn);
   clients[conn].lines.feed(
@@ -110,7 +110,7 @@ void deliver(int conn, const char* data, size_t n) {
   const uint32_t since = millis();
   for (size_t sent = 0; sent < n;) {
     if (clients[conn].fd < 0 || clients[conn].gone) return;
-    const int k = ::send(clients[conn].fd, data + sent, n - sent, MSG_DONTWAIT);
+    const int k = lwip_send(clients[conn].fd, data + sent, n - sent, MSG_DONTWAIT);
     if (k > 0) {
       sent += static_cast<size_t>(k);
       continue;
@@ -138,8 +138,8 @@ void run(void*) {
     }
     for (int i = 1; i < kMaxConns; i++) {
       if (!close[i]) continue;
-      shutdown(clients[i].fd, SHUT_WR);
-      ::close(clients[i].fd);
+      lwip_shutdown(clients[i].fd, SHUT_WR);
+      lwip_close(clients[i].fd);
       clients[i].fd = -1;
       closing[i] = false;
     }
@@ -162,7 +162,7 @@ void run(void*) {
       top = max(top, clients[i].fd);
     }
     timeval wait = {0, 2000};
-    if (select(top + 1, &reads, nullptr, nullptr, &wait) <= 0) continue;
+    if (lwip_select(top + 1, &reads, nullptr, nullptr, &wait) <= 0) continue;
     for (int i = 1; i < kMaxConns; i++)
       if (clients[i].fd >= 0 && !clients[i].gone && FD_ISSET(clients[i].fd, &reads)) receive(i);
     if (FD_ISSET(listener, &reads)) welcome();
