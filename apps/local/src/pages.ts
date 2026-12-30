@@ -92,6 +92,8 @@ export interface PagesOptions {
   /** The page served at `/` and the files next to it (apps/peripheral-page). */
   page: PeripheralPageFiles;
   log: (ev: string, fields?: Record<string, unknown>) => void;
+  /** Names no page takes: the providers of a robot's own devices. */
+  reserved: readonly string[];
   times?: Partial<PageTimes>;
   /** Resolves when the robot's registry holds what its hub announced (the runtime scanned again). */
   scanned?: (robotId: string) => Promise<void>;
@@ -269,7 +271,7 @@ export function servePages(hubs: Map<string, PageHub>, port: number, o: PagesOpt
         : undefined;
     // the token is checked above: a hello under a page's name is that page joining again, and it takes its place,
     // whether or not its old socket was seen to close (a phone drops one without a close frame)
-    const nameIssue = pageNameIssue(name);
+    const nameIssue = pageNameIssue(name, [], o.reserved);
     if (nameIssue) return refuse(ws, PAGE_CLOSE.bad_message, nameIssue);
     if (size > PAGE_CAPS.max_hello_bytes)
       return refuse(
@@ -471,7 +473,7 @@ export function servePages(hubs: Map<string, PageHub>, port: number, o: PagesOpt
       }
       if (url.pathname === "/")
         return new Response(
-          pageHtml(o.page.html, l.loopback ? token : null, [...hubs.keys()], o.ext ? extFiles(o.ext) : []),
+          pageHtml(o.page.html, l.loopback ? token : null, [...hubs.keys()], o.reserved, o.ext ? extFiles(o.ext) : []),
           { headers: pageHeaders },
         );
       if (url.pathname.startsWith("/ext/")) {
@@ -602,7 +604,13 @@ export function servePages(hubs: Map<string, PageHub>, port: number, o: PagesOpt
  * computer. On the network and tunnel listeners it carries none: the page takes it from its link's fragment. The
  * extensions are module scripts after the page's own, so they run in that order, once `spinecord` exists.
  */
-function pageHtml(template: string, token: string | null, robots: string[], ext: string[]): string {
+function pageHtml(
+  template: string,
+  token: string | null,
+  robots: string[],
+  reserved: readonly string[],
+  ext: string[],
+): string {
   if (!template.includes("</body>")) throw new Error("page.html has no </body>");
   const scripts = ext.map((f) => `<script type="module" src="ext/${encodeURIComponent(f)}"></script>\n  `).join("");
   return template.replace("</body>", `${scripts}</body>`).replace(
@@ -612,7 +620,8 @@ function pageHtml(template: string, token: string | null, robots: string[], ext:
         ? ""
         : `<meta name="spinecord-token" content="${token}">
     `
-    }<meta name="spinecord-robots" content="${robots.join(" ")}">`,
+    }<meta name="spinecord-robots" content="${robots.join(" ")}">
+    <meta name="spinecord-reserved" content="${reserved.join(" ")}">`,
   );
 }
 

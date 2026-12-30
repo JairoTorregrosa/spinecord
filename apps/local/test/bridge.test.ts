@@ -19,9 +19,9 @@ afterEach(async () => {
   }
 });
 
-async function rig() {
+async function rig(...more: string[]) {
   const events: string[] = [];
-  const fleet = await buildFleet(loadConfig(["--ev3", EXAMPLE.robot]), {
+  const fleet = await buildFleet(loadConfig(["--ev3", EXAMPLE.robot, ...more]), {
     log: (ev) => void events.push(ev),
     page: PAGE,
     port: 0,
@@ -69,6 +69,12 @@ describe("a stock EV3 lent by the page", () => {
     expect(r.usb.brick.motors[1]!.pos).toBeGreaterThan(before);
     expect(r.usb.brick.overlaps).toBe(0);
     expect(await r.tool("stop")).toMatchObject({ ok: true, data: { motors_stopped: true } });
+  });
+
+  test("a named EV3 writes its name on its screen once the page opened it", async () => {
+    const r = await rig("--name", "Rayo");
+    r.entry.page = r.openPage();
+    await until("the name on the screen", () => r.usb.brick.lcd.includes("Rayo"));
   });
 
   test("the page closes mid-move: the call ends, the robot is offline; a new page brings it back", async () => {

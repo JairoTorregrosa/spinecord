@@ -1,5 +1,5 @@
 // The twin as apps/local runs it, assembled for measurement: tool call (apps/local callTool) -> LocalRobot ->
-// runtime -> Ev3Provider -> [a cable of `rtt_ms`] -> SimBrick -> World. It is twinRuntime (apps/local/src/sources.ts)
+// runtime -> Ev3Provider -> [a cable of `rtt_ms`] -> SimBrick -> World. It is startTwin (apps/local/src/sources.ts)
 // option for option, with one addition the bench needs and the app does not have: a Transport between the provider
 // and the brick that delays each packet by half the round trip on the way in and half on the way out, so a stop
 // decided by the host lands as late as it would over a real cable. With rtt_ms 0 the packet goes straight through.

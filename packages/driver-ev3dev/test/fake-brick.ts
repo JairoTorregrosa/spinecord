@@ -295,6 +295,77 @@ export class FakeBrick {
     return () => clearInterval(timer);
   }
 
+  /**
+   * Plays the kernel motor driver for motor `i` as a shaft that turns: it moves at speed_sp from the moment a run
+   * command is written, shows `position`, `speed` and `state` as it goes, ends at its target or its time, and obeys
+   * `stop` at any moment (brake at once, or 100 ms of rolling out). `block(true)` holds the shaft while it runs.
+   */
+  turnMotor(i: number): { stop: () => void; block: (on: boolean) => void } {
+    const file = join(this.motorDir(i), "command");
+    const taken = join(this.root, "tmp", `command${i}`);
+    const num = (attr: string) => Number(this.motor(i, attr)) || 0;
+    let at = num("position");
+    let shown = at; // what this shaft last wrote; anything else there is a new zero the driver set
+    let v = 0; // deg/s
+    let goal: number | null = null;
+    let ends = Infinity;
+    let rolling = 0; // deg/s lost per second while it rolls out
+    let blocked = false;
+    let last = performance.now();
+    const rest = () => {
+      const brake = this.motor(i, "stop_action") !== "coast";
+      rolling = brake ? 0 : Math.abs(v) / 0.1;
+      if (brake) v = 0;
+      goal = null;
+      ends = Infinity;
+      this.setMotor(i, "state", "");
+    };
+    const take = (): string => {
+      // taking the file is what makes a command run once: one written meanwhile is a new file
+      try {
+        renameSync(file, taken);
+      } catch {
+        return "";
+      }
+      closeSync(openSync(file, "a"));
+      let cmd = "";
+      for (let n = 0; n < 50 && !cmd; n++) {
+        cmd = readFileSync(taken, "utf8").trim(); // "" while the bridge is between opening and writing
+        if (!cmd) Bun.sleepSync(0.1);
+      }
+      return cmd;
+    };
+    writeFileSync(file, "stop");
+    const timer = setInterval(() => {
+      const t = performance.now();
+      const dt = (t - last) / 1000;
+      last = t;
+      if (num("position") !== shown) at = shown = num("position");
+      if (rolling) v = Math.sign(v) * Math.max(0, Math.abs(v) - rolling * dt);
+      if (!blocked) at += v * dt;
+      if (goal !== null && (goal - at) * v <= 0) {
+        at = goal;
+        rest();
+      } else if (t >= ends) rest();
+      if (readFileSync(file, "utf8") !== "") {
+        const cmd = take();
+        if (cmd === "stop" || cmd === "reset") rest();
+        else if (cmd.startsWith("run-")) {
+          const sp = num("speed_sp");
+          rolling = 0;
+          goal = cmd === "run-to-abs-pos" ? num("position_sp") : null;
+          v = goal === null ? sp : Math.sign(goal - at) * Math.abs(sp);
+          ends = cmd === "run-timed" ? t + num("time_sp") : Infinity;
+          this.setMotor(i, "state", "running");
+        }
+      }
+      // written only when it turned, so that a zero set at rest is never overwritten
+      if (Math.round(at) !== shown) this.setMotor(i, "position", (shown = Math.round(at)));
+      this.setMotor(i, "speed", blocked ? 0 : Math.round(v));
+    }, 2);
+    return { stop: () => clearInterval(timer), block: (on) => void (blocked = on) };
+  }
+
   /** A record a speech stub left, trimmed, or null when it did not write it. */
   spoken(file: "espeak.args" | "aplay.args" | "aplay.audio" | "aplay.done"): string | null {
     const f = join(this.bin, file);

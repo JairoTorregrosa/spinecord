@@ -17,7 +17,7 @@ import type { LocalRuntime } from "../../../packages/runtime/runtime";
 import { buildBridgePage } from "../../robot-page/bridge-build";
 import { loadConfig } from "../src/config";
 import { serveBridge } from "../src/hid-bridge";
-import { ev3Runtime } from "../src/sources";
+import { ev3Runtime } from "../src/drivers/ev3";
 
 const { values } = parseArgs({ options: { chrome: { type: "string" }, trials: { type: "string" } } });
 const trials = Number(values.trials ?? 15);

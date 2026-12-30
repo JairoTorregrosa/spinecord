@@ -99,7 +99,12 @@ describe("an ev3dev brick over ssh", () => {
   });
 
   /** The fleet of one ev3dev robot reached through fake-ssh, with the bridge already on the brick. */
-  const preinstalled = async (bridge: string, events: string[], robotFile = EXAMPLE.robot) => {
+  const preinstalled = async (
+    bridge: string,
+    events: string[],
+    robotFile = EXAMPLE.robot,
+    name: string | null = null,
+  ) => {
     const home2 = mkdtempSync(join(tmpdir(), "spinecord-local-home-"));
     mkdirSync(join(home2, "spinecord"));
     writeFileSync(join(home2, "spinecord", "ev3dev_bridge.py"), bridge);
@@ -110,7 +115,7 @@ describe("an ev3dev brick over ssh", () => {
         port: 0,
         robots: [
           {
-            name: null,
+            name,
             source: "ev3dev",
             id: "dev",
             robot,
@@ -152,6 +157,22 @@ describe("an ev3dev brick over ssh", () => {
       done();
     }
   });
+
+  test.skipIf(!runs)(
+    "a named brick is asked to show its name; a screen that refuses changes nothing else",
+    async () => {
+      const events: string[] = [];
+      const { fleet, done } = await preinstalled(BRIDGE, events, EXAMPLE.robot, "Rayo");
+      try {
+        // the fake brick has no framebuffer: its screen refuses the text
+        await until("the name was sent to the screen", () => events.includes("ev3dev_greet_failed"));
+        expect((await listed(fleet, "dev")).link).toBe("online");
+      } finally {
+        await fleet.shutdown();
+        done();
+      }
+    },
+  );
 
   test.skipIf(!runs)("an older bridge without run is misconfigured, with the reinstall hint", async () => {
     const older = withoutRun(BRIDGE).replace(/VERSION = "\d+"/, 'VERSION = "3"');

@@ -17,6 +17,7 @@ import {
 } from "../../../packages/sim-ev3/brick";
 import { World, parseWorld } from "../../../packages/sim-world/world";
 import { SimWorldProvider } from "../../../packages/sim-world/world-provider";
+import type { RobotFile } from "../../../packages/driver-ev3/robot-file";
 import { REPO, loadConfig, type RobotSource } from "../src/config";
 import { LocalRobot } from "../src/robot";
 import { callTool } from "../src/tools";
@@ -39,9 +40,11 @@ class SlowCable implements Transport {
   }
 }
 
-/** The orugas twin in sala as the app builds it (sources.ts twinRuntime), behind a cable of `rttMs`. */
+/** The orugas twin in sala as the app builds it (sources.ts startTwin), behind a cable of `rttMs`. */
 async function orugas(rttMs: number) {
-  const s = loadConfig(["--twin", ORUGAS, "--world", SALA]).robots[0] as Extract<RobotSource, { source: "twin" }>;
+  const s = loadConfig(["--twin", ORUGAS, "--world", SALA]).robots[0] as Extract<RobotSource, { source: "twin" }> & {
+    robot: RobotFile;
+  };
   const clock = new FakeClock();
   const time = { now: () => clock.now(), sleep: (ms: number) => clock.sleep(ms) };
   const profile = { ...s.robot.profile, id: s.id };

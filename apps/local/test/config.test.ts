@@ -9,10 +9,10 @@ import {
   USAGE,
   loadConfig,
   parsePagesRobot,
-  parseSshTarget,
   pathFrom,
   type RobotSource,
 } from "../src/config";
+import { parseSshTarget } from "../src/drivers/ev3dev";
 import { DEFAULT_PAGE_PORT } from "../src/pages";
 import { addCommand } from "../src/print-add";
 

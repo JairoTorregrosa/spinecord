@@ -1276,7 +1276,14 @@ export class Ev3Provider implements Provider {
    * back as null + "mode_switch_required" unless they are named in `channels` AND opts.allow_mode_switch is true.
    */
   async read(device: string, channels?: string[], opts?: { allow_mode_switch?: boolean }): Promise<Reading[]> {
-    const { spec, local } = await this.guard(() => this.lookup(device));
+    // As many awaits before the wire as command() has: a read made before a command is queued before it (CONTRACT §4).
+    let found: Lookup;
+    try {
+      found = await this.lookup(device);
+    } catch (e) {
+      throw this.toRuntime(e);
+    }
+    const { spec, local } = found;
     const names = channels ?? spec.channels.map((c) => c.name);
     for (const n of names) {
       if (!spec.channels.some((c) => c.name === n)) {

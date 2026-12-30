@@ -3,19 +3,14 @@
 // Every path in it is absolute, so it may be printed in the clone and run in that folder, and quoted for that computer's shells, so a folder with a space in its name works. No I/O.
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
-import { pathFrom } from "./config";
+import { DRIVERS } from "./drivers";
+import type { Registry } from "./drivers/driver";
+import { pathFrom } from "./inputs";
 
-/** Flags whose value is a file. `--twin`, `--ev3` and `--ev3dev` may stand alone (the example robot). */
-const PATH_FLAGS = [
-  "--twin",
-  "--world",
-  "--ev3",
-  "--ev3dev",
-  "--config",
-  "--ssh-key",
-  "--log-file",
-  "--lan-key",
-  "--page-ext",
+/** Flags whose value is a file: the server's own, each driver's `--<id>` and its options with `path`. */
+const pathFlags = (drivers: Registry): string[] => [
+  ...["--robot", "--twin", "--world", "--config", "--log-file", "--lan-key", "--page-ext"],
+  ...drivers.flatMap((d) => [d.id, ...Object.keys(d.flags).filter((f) => d.flags[f]!.path)].map((f) => `--${f}`)),
 ];
 /** `--lan-cert <cert.pem> <key.pem>`: a flag with two files. */
 const TWO_PATH_FLAGS = ["--lan-cert"];
@@ -56,7 +51,12 @@ export interface AddCommandInput {
  * Quoted, it reaches `claude` from PowerShell and from cmd.exe. `home` is the home folder a leading `~` of a
  * path stands for; tests pass one.
  */
-export function addCommand({ platform, repo, args }: AddCommandInput, home: string = homedir()): string {
+export function addCommand(
+  { platform, repo, args }: AddCommandInput,
+  home: string = homedir(),
+  drivers: Registry = DRIVERS,
+): string {
+  const files = pathFlags(drivers);
   const windows = platform === "win32";
   const rules = windows ? win32 : posix;
   const quote = windows ? quoteWindows : quotePosix;
@@ -70,7 +70,7 @@ export function addCommand({ platform, repo, args }: AddCommandInput, home: stri
       out.push(arg);
       for (let k = 0; k < 2 && args[i + 1] !== undefined && !args[i + 1]!.startsWith("-"); k++)
         out.push(quote(pathFrom(repo, args[++i]!, rules, home)));
-    } else if (PATH_FLAGS.includes(flag)) {
+    } else if (files.includes(flag)) {
       const next = args[i + 1];
       const value = eq !== -1 ? arg.slice(eq + 1) : next !== undefined && !next.startsWith("-") ? args[++i]! : null;
       out.push(flag);

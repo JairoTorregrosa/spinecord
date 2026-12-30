@@ -945,8 +945,10 @@ describe("a blocked motor ends at the time bound", () => {
   });
 });
 
+// On an emulated clock: a machine that wakes the provider's poll late would let the wheels run past the target.
 async function runPair(left_deg: number, right_deg: number, speed_pct = 40) {
-  const { fake, ev3 } = rig();
+  const clock = new EmulatedClock();
+  const { fake, ev3 } = rig({ fake: { now: clock.now }, provider: { now: clock.now, sleep: clock.sleep } });
   const r = await ev3.command("ev3.pair", "run_pair", { left_deg, right_deg, speed_pct }, never());
   expectSafe(fake);
   expect(motionOps(fake).length).toBe(left_deg === 0 && right_deg === 0 ? 0 : 1);
@@ -955,8 +957,8 @@ async function runPair(left_deg: number, right_deg: number, speed_pct = 40) {
 
 const lead = (want: number[]) => (Math.abs(want[0]) >= Math.abs(want[1]) ? 0 : 1);
 
-// overshoot is one poll of travel; the tolerance leaves room for timer jitter on a loaded machine
-const near = (got: number[], want: number[], tol = 15) =>
+// overshoot is one poll of travel
+const near = (got: number[], want: number[], tol = 4) =>
   got.every((g, i) =>
     want[i] === 0
       ? g === 0
