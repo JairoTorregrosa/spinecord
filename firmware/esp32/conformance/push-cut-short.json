@@ -313,7 +313,33 @@
       }
     },
     {
-      "advance_ms": 600
+      "advance_ms": 320
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 16,
+        "device": "right",
+        "channels": ["power_pct"]
+      }
+    },
+    {
+      "expect": {
+        "id": 16,
+        "result": {
+          "readings": [
+            {
+              "value": {
+                "min": -60,
+                "max": -30
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "advance_ms": 280
     },
     {
       "expect": {

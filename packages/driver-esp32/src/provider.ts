@@ -517,16 +517,18 @@ export class Esp32Provider implements Provider {
         clamped: r.clamped === true,
         reason: r.reason as StopReason,
         ms: r.ms as number,
-        ...(r.reason === "stalled" ? { check: this.stallCheck(spec) } : {}),
+        ...(r.reason === "stalled" ? { check: this.stallCheck(spec, args) } : {}),
       };
     } finally {
       signal.removeEventListener("abort", abort);
     }
   }
-  /** What makes a wheel stall that nothing holds. */
-  private stallCheck({ id, kind }: DeviceSpec): string {
+  /** What makes a wheel stall that nothing holds. Which of two driven wheels it was, the board's answer does not say. */
+  private stallCheck({ id, kind }: DeviceSpec, args: Record<string, Value>): string {
     const { pair } = this.o.config;
-    const names = kind === "motor_pair" && pair ? [pair.left, pair.right] : [id.slice(ESP32.length + 1)];
+    const pivot = args.left_deg === 0 ? pair?.right : args.right_deg === 0 ? pair?.left : undefined;
+    const both = kind === "motor_pair" && pair ? [pair.left, pair.right] : [id.slice(ESP32.length + 1)];
+    const names = pivot === undefined ? both : [pivot];
     const where = names.map((n) => `hardware.motors.${n}.min_duty_pct`).join(" and ");
     return `If nothing holds the wheel, its motor needs more power to start than the robot file says (raise ${where}), or its encoder does not count (check the wire).`;
   }

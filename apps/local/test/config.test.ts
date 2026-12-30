@@ -5,6 +5,7 @@ import { isAbsolute, join, posix, relative, win32 } from "node:path";
 import {
   DEFAULT_PORT,
   EXAMPLE,
+  HelpAsked,
   REPO,
   USAGE,
   loadConfig,
@@ -12,6 +13,7 @@ import {
   pathFrom,
   type RobotSource,
 } from "../src/config";
+import { DRIVERS } from "../src/drivers";
 import { parseSshTarget } from "../src/drivers/ev3dev";
 import { DEFAULT_PAGE_PORT } from "../src/pages";
 import { addCommand } from "../src/print-add";
@@ -85,6 +87,29 @@ describe("command line", () => {
     expect(() => loadConfig(["--ev3", EXAMPLE.robot, "--port", "0"])).toThrow("--port must be an integer");
     expect(() => loadConfig(["--ev3", EXAMPLE.robot, "--ev3dev", dev, "--ssh", "robot@host"])).toThrow("its own id");
     expect(() => loadConfig(["--nope"])).toThrow();
+  });
+  test("a flag that takes one value and is given twice ends the start, whoever's flag it is, and shows no value", () => {
+    const twice = (flag: string) => `--${flag} is given twice and takes one value. Several robots go in a config file`;
+    const own = ["twin", "robot", "pages", "seed", "world", "name", "config", "log-file"];
+    const theirs = DRIVERS.flatMap((d) => [
+      d.id,
+      ...Object.keys(d.flags).filter((flag) => d.flags[flag]!.type === "string"),
+    ]);
+    for (const flag of [...own, ...theirs]) {
+      const why = (() => {
+        try {
+          loadConfig([`--${flag}`, "secret-a", `--${flag}=secret-b`]);
+        } catch (e) {
+          return (e as Error).message;
+        }
+      })();
+      expect(why).toStartWith(twice(flag));
+      expect(why).not.toContain("secret");
+    }
+    expect(() => loadConfig(["--twin", "--twin"])).toThrow(twice("twin"));
+    expect(() => loadConfig(["--lan-cert", "a", "b", "--lan-cert", "c", "d"])).toThrow(twice("lan-cert"));
+    expect(() => loadConfig(["--twin", "--twin", "--help"])).toThrow(HelpAsked);
+    expect(loadConfig(["--view", "--view"]).view).not.toBeNull(); // a switch: twice is the same as once
   });
 });
 
