@@ -44,6 +44,8 @@ interface Shaft {
 export class Robot implements Omit<Hal, "random" | "send" | "close"> {
   body: Body;
   gyro: "ok" | "silent" | "absent" = "ok";
+  /** Whose encoder has lost its wire: the wheel turns, and no edge reaches the board. */
+  unplugged: "left" | "right" | "both" | null = null;
   private t = 1_000_000;
   private config: BoardConfig | null = null;
   private shafts: Shaft[] = [];
@@ -160,7 +162,8 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
       s.deg += turned[i]!.d * share;
       s.speed = share < 1 ? 0 : turned[i]!.v;
       s.held = share < 1 && typeof driven(s) !== "string";
-      this.edges(s, from);
+      const side = i === l ? "left" : i === r ? "right" : undefined;
+      if (this.unplugged !== side && !(side && this.unplugged === "both")) this.edges(s, from);
     });
   }
   /** The edges the disc makes between `from` and where the shaft is, at the time it passed them. */
@@ -183,7 +186,7 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
 const driven = (s: Shaft): MotorDrive => {
   const power = s.in1 - s.in2;
   if (s.in1 >= 1 && s.in2 >= 1) return "brake";
-  return Math.abs(power) * 100 < s.nature.dead_pct ? "coast" : { run: power * s.nature.rated_deg_s };
+  return power === 0 || Math.abs(power) * 100 < s.nature.dead_pct ? "coast" : { run: power * s.nature.rated_deg_s };
 };
 /** 1 when the shaft's positive direction drives the robot forward. */
 const forward = (s: Shaft): 1 | -1 => (s.hw.invert ? -1 : 1);

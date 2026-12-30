@@ -10,20 +10,22 @@ constexpr float kIntegralMax = 60;           // percent
 constexpr uint64_t kFeedbackAfterUs = 150000;  // the speed control waits for the motor's own rise
 constexpr uint64_t kSpeedWindowUs = 20000;
 constexpr uint64_t kStallMinUs = 300000;
-// A wheel whose count is overdue gets more and more power, whatever it needs to break loose; it has stalled when all of
-// it did not help.
+// A wheel whose count is overdue gets more and more power, up to a limit, to break loose; it has stalled when that did
+// not help. The limit holds because the board cannot tell a wheel that is held from one that turns uncounted.
 constexpr double kOverdueCounts = 1.5;       // asked for and not seen
 constexpr uint64_t kOverdueUs = 100000;      // and this much later
-constexpr float kPushUs = 200000;            // from the power it had to all of it
-constexpr uint64_t kFullPowerUs = 150000;    // all of it, before the wheel counts as stalled
+constexpr float kPushMin = 60;               // percent: the limit, unless the config allows or asks for more
+constexpr float kPushUs = 200000;            // from the power it had to the limit
+constexpr uint64_t kPushedUs = 150000;       // at the limit, before the wheel counts as stalled
 constexpr float kKeepPush = 1 / 3.0f;        // of the push stays when the wheel moves: some of it was needed
 constexpr uint64_t kSpeedZeroUs = 200000;
 constexpr uint64_t kCoastingUs = 300000;
 }  // namespace
 
-void Wheel::begin(const MotorConfig* c, int index, Hal* hal, uint64_t now) {
+void Wheel::begin(const MotorConfig* c, float max_speed_pct, int index, Hal* hal, uint64_t now) {
   *this = Wheel{};
   config = c;
+  push_max_ = std::max({kPushMin, max_speed_pct, c->min_duty_pct});
   index_ = index;
   hal_ = hal;
   tick_us_ = now;
@@ -47,7 +49,8 @@ void Wheel::start(int dir, uint64_t now) {
   start_us_ = best_us_ = now;
   best_ = count_;
   integral_ = push_ = 0;
-  full_us_ = overdue_us_ = 0;
+  pushed_us_ = overdue_us_ = 0;
+  counted_ = false;
 }
 
 void Wheel::sense(uint64_t now) {
@@ -73,7 +76,8 @@ void Wheel::sense(uint64_t now) {
       best_ = count_, best_us_ = now;
       integral_ = std::min(integral_ + push_ * kKeepPush, kIntegralMax);
       push_ = asked_ = 0;
-      overdue_us_ = 0;
+      overdue_us_ = pushed_us_ = 0;
+      counted_ = true, given_up_ = false;
     }
   }
   // no count for longer than the last period: the shaft is at most this fast
@@ -96,20 +100,29 @@ void Wheel::run(float speed, uint64_t now) {
     integral_ = std::clamp(integral_ + error * 100 * dt / kIntegralS, -kIntegralMax, kIntegralMax);
   }
   const float feedforward = std::max(config->min_duty_pct, speed / config->rated_deg_s * 100);
-  const float power = std::clamp(feedforward + integral_, 0.0f, 100.0f);
+  const bool overdue = overdue_us_ != 0 && now > overdue_us_;
+  // without a count, no more than the limit; and after a stall, no more than the speed takes
+  const float limit = counted_ && !overdue ? 100 : given_up_ ? std::min(feedforward, push_max_) : push_max_;
+  const float power = std::clamp(feedforward + integral_, 0.0f, limit);
   // What the wheel was asked to do since its last count, not its speed at this instant: that one changes all the time.
   asked_ += speed * dt;
   if (overdue_us_ == 0 && asked_ >= kOverdueCounts * config->resolution()) overdue_us_ = now + kOverdueUs;
-  push_ = 0;
-  if (overdue_us_ != 0 && now > overdue_us_)
-    push_ = (100 - power) * std::min(static_cast<float>(now - overdue_us_) / kPushUs, 1.0f);
-  if (power + push_ < 100) full_us_ = 0;
-  else if (full_us_ == 0) full_us_ = now;
+  const float ramp = overdue ? std::min(static_cast<float>(now - overdue_us_) / kPushUs, 1.0f) : 0;
+  push_ = (limit - power) * ramp;
+  if (ramp < 1) pushed_us_ = 0;
+  else if (pushed_us_ == 0) pushed_us_ = now;
   set(Out::Drive, power + push_);
 }
 
 bool Wheel::blocked(uint64_t now) const {
-  return full_us_ != 0 && now - full_us_ > kFullPowerUs && sc::since(best_us_, now) > kStallMinUs;
+  return pushed_us_ != 0 && now - pushed_us_ > kPushedUs && sc::since(best_us_, now) > kStallMinUs;
+}
+
+void Wheel::stalledNow(uint64_t now) {
+  stalled = true;
+  // the other wheel of the pair too, when it was overdue: two encoders can lose their wire together
+  if (driving() && overdue_us_ != 0 && now > overdue_us_) given_up_ = true;
+  asked_ = 0;
 }
 
 }  // namespace sc

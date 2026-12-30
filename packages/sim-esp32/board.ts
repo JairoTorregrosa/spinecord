@@ -214,6 +214,9 @@ export class Board {
     this.now = this.hal.now();
     this.preemptAll();
     for (const w of this.wheels) w.resetPosition();
+    this.resetGyros();
+  }
+  resetGyros(): void {
     for (const g of this.gyros.values()) g.reset();
   }
 
@@ -354,7 +357,9 @@ export class Board {
     const { now, hal } = this;
     this.config = config;
     hal.begin(config);
-    this.wheels = Object.entries(config.hardware.motors).map(([name, m], i) => new Wheel(name, m, i, hal, now));
+    this.wheels = Object.entries(config.hardware.motors).map(
+      ([name, m], i) => new Wheel(name, m, config.bounds.max_speed_pct, i, hal, now),
+    );
     for (const w of this.wheels) w.coast();
     const wheel = (name: string) => this.wheels.find((w) => w.name === name)!;
     this.pair = config.pair ? [wheel(config.pair.left), wheel(config.pair.right)] : null;
@@ -655,9 +660,9 @@ export class Board {
 
   private settle(m: Motion, reason: Reason, brake: boolean): void {
     for (const w of m.wheels) {
+      if (reason === "stalled") w.stalledNow(this.now);
       if (brake) w.brake();
       else w.coast();
-      if (reason === "stalled") w.stalledNow();
     }
     m.reason = reason;
     m.phase = "settling";

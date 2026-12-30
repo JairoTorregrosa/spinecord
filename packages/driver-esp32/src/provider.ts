@@ -7,6 +7,9 @@
 // configuration. A transport that closes, a silent board or an answer that does not come moves to closed and fails
 // every pending call with robot_offline. The next call opens again, until close(): a closed provider opens nothing.
 //
+// What a board says is data from the network, and a model reads what this driver passes on: names, kinds and values are
+// taken only where they are what the configuration asks for, and the board's own words only as a short marked quote.
+//
 // The provider never chunks and never retries a motion: the runtime does the first, nobody the second.
 import { firstViolation } from "../../protocol/schema";
 import { RETRYABLE, RuntimeError } from "../../protocol/types";
@@ -76,20 +79,54 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const err = (code: ErrorCode, message: string, measured?: Record<string, Value>) =>
   new RuntimeError(code, `esp32: ${message}`, RETRYABLE.includes(code), measured);
-/** The board's codes that are not the contract's own. */
-const CODES: Record<string, ErrorCode> = {
-  invalid_argument: "invalid_argument",
-  misconfigured: "misconfigured",
-  unauthorized: "misconfigured",
-  unknown_device: "unknown_device",
-  unsupported: "unsupported",
-  busy: "busy",
-  sensor_lost: "device_offline",
-};
+/** The board's codes: the contract's, and what each means. */
+const CODES = new Map<unknown, [ErrorCode, string]>([
+  ["invalid_argument", ["invalid_argument", "the board refuses an argument"]],
+  ["misconfigured", ["misconfigured", "the robot is not as its file says"]],
+  ["unauthorized", ["misconfigured", "the board does not take this client"]],
+  ["unknown_device", ["unknown_device", "the board has no such device"]],
+  ["unsupported", ["unsupported", "the board does not do that"]],
+  ["busy", ["busy", "the board is busy"]],
+  ["sensor_lost", ["device_offline", "the heading sensor gives no angle"]],
+]);
+const QUOTE_MAX = 120;
+/** Text of the board, as a reader may see it: printable ASCII, short, and marked as the board's. */
+function quoted(text: unknown): string {
+  const plain = String(text)
+    .replace(/[^\x20-\x7e]+/g, "?")
+    .replaceAll('"', "'");
+  return `the board says "${plain.length > QUOTE_MAX ? `${plain.slice(0, QUOTE_MAX)}...` : plain}"`;
+}
+const NAME = /^[a-z][a-z0-9-]{0,30}$/;
+const NONCE = /^[0-9a-f]{32}$/;
+/** What a motion may measure; anything else a board sends with it is left out. */
+const MEASURES = ["degrees", "left_deg", "right_deg", "angle_deg"];
+function measuredOf(sent: unknown): Record<string, Value> | undefined {
+  if (!isObj(sent)) return undefined;
+  const out: Record<string, Value> = {};
+  for (const k of MEASURES) if (Number.isFinite(sent[k])) out[k] = sent[k] as number;
+  if (sent.time_limited === true) out.time_limited = true;
+  return out;
+}
+/** How an operation on the board can end. */
+const REASONS: readonly unknown[] = ["completed", "timeout", "stalled", "preempted"] satisfies StopReason[];
+
+const SENSOR_KINDS = { "hc-sr04": "ultrasonic", mpu6050: "gyro", digital: "touch", analog: "analog" } as const;
+type Kind = "motor" | "motor_pair" | "battery" | (typeof SENSOR_KINDS)[keyof typeof SENSOR_KINDS];
+/** What the board has to list for a configuration, in its order. */
+function wired({ hardware, pair }: BoardConfig): { name: string; kind: Kind }[] {
+  return [
+    ...Object.keys(hardware.motors).map((name) => ({ name, kind: "motor" as const })),
+    ...(pair ? [{ name: "pair", kind: "motor_pair" as const }] : []),
+    ...Object.entries(hardware.sensors).map(([name, s]) => ({ name, kind: SENSOR_KINDS[s.type] })),
+    ...(hardware.battery ? [{ name: "battery", kind: "battery" as const }] : []),
+  ];
+}
 interface Announced {
   name: string;
-  kind: string;
-  rotate?: boolean;
+  kind: Kind;
+  rotate: boolean;
+  /** Why it does not answer, quoted. */
   error?: string;
 }
 interface Pending {
@@ -166,7 +203,14 @@ export class Esp32Provider implements Provider {
       if (hi.proto !== PROTO)
         throw err(
           "misconfigured",
-          `the board's firmware ${String(hi.fw)} speaks protocol ${String(hi.proto)}, and this driver ${PROTO}: flash the board with this repository's firmware/esp32`,
+          `the board speaks protocol ${Number(hi.proto)}, and this driver ${PROTO}: flash the board with this repository's firmware/esp32`,
+        );
+      if (typeof hi.name !== "string" || !NAME.test(hi.name))
+        throw err("misconfigured", "what answers there has a name no board can have: is that the board's address?");
+      if (hi.auth !== true && this.o.token)
+        throw err(
+          "misconfigured",
+          "what answers there asks for no token, and a board on the network always does: it is not the board, or not its firmware",
         );
       const mac = hi.auth === true ? this.answer(hi) : undefined;
       this.heard = this.now();
@@ -184,8 +228,10 @@ export class Esp32Provider implements Provider {
     }
   }
   private answer(hi: Obj): string {
-    if (typeof hi.nonce !== "string" || !this.o.token)
+    if (!this.o.token)
       throw err("misconfigured", "the board asks who this is, and this link has no token to answer with");
+    if (typeof hi.nonce !== "string" || !NONCE.test(hi.nonce))
+      throw err("misconfigured", "what answers there asks for a token as no board does: is that the board's address?");
     return this.o.token.answer(hi.nonce);
   }
   /** Keeps the board's watchdog fed and notices a board that is gone, for as long as this link lasts. */
@@ -256,7 +302,6 @@ export class Esp32Provider implements Provider {
     else p.reject(this.refused(p.op, msg));
   }
   private refused(op: string, msg: Obj): RuntimeError {
-    const text = String(msg.message);
     if (msg.code === "unauthorized" && op === "hello") {
       const error = err(
         "misconfigured",
@@ -265,9 +310,11 @@ export class Esp32Provider implements Provider {
       this.o.onRefused?.(error);
       return error;
     }
-    const measured = isObj(msg.measured) ? (msg.measured as Record<string, Value>) : undefined;
+    const [code, what] = CODES.get(msg.code) ?? ["internal", "the board failed"];
     const sensor = msg.code === "sensor_lost" ? `${ESP32}.${this.o.config.heading}: ` : "";
-    return err(CODES[String(msg.code)] ?? "internal", `${sensor}${text}`, measured);
+    const words =
+      op === "hello" && code === "misconfigured" ? "the board refuses the configuration the robot file gives it" : what;
+    return err(code, `${sensor}${words}; ${quoted(msg.message)}`, measuredOf(msg.measured));
   }
   /** Sends one request; its answer, or why there is none. */
   private request(body: Obj, ms: number): Promise<Obj> {
@@ -298,28 +345,39 @@ export class Esp32Provider implements Provider {
     return () => void this.listeners.delete(cb);
   }
   private manifest(hello: Obj): DeviceSpec[] {
-    const list = hello.devices;
-    if (
-      !Array.isArray(list) ||
-      !list.every((d) => isObj(d) && typeof d.name === "string" && typeof d.kind === "string")
-    )
-      throw err("internal", `the board's hello lists no devices: ${JSON.stringify(hello).slice(0, 200)}`);
+    const { config } = this.o;
+    const list: unknown[] = Array.isArray(hello.devices) ? hello.devices : [];
+    const asked = wired(config);
+    const devices = asked.map(({ name, kind }): Announced => {
+      const d = list.find((x) => isObj(x) && x.name === name && x.kind === kind) as Obj | undefined;
+      if (!d) throw err("internal", `the board does not list ${ESP32}.${name}, a ${kind} the robot file wires to it`);
+      return {
+        name,
+        kind,
+        rotate: d.rotate === true && config.heading !== undefined,
+        ...(d.error === undefined ? {} : { error: quoted(d.error) }),
+      };
+    });
+    if (list.length !== asked.length)
+      throw err("internal", "the board lists devices the robot file does not wire to it");
+    if (typeof hello.name !== "string" || !NAME.test(hello.name))
+      throw err("misconfigured", "what answers there has a name no board can have: is that the board's address?");
     if (hello.watchdog_ms !== BOARD_WATCHDOG_MS)
       throw err(
         "misconfigured",
-        `the board's watchdog is ${String(hello.watchdog_ms)} ms, and this driver feeds one of ${BOARD_WATCHDOG_MS}: flash this repository's firmware/esp32`,
+        `the board's watchdog is ${Number(hello.watchdog_ms)} ms, and this driver feeds one of ${BOARD_WATCHDOG_MS}: flash this repository's firmware/esp32`,
       );
     const bound = Math.min(this.o.config.bounds.max_op_ms, Number(hello.max_op_ms));
-    if (!(bound > 0)) throw err("internal", `the board's hello has max_op_ms ${String(hello.max_op_ms)}`);
+    if (!(bound > 0)) throw err("internal", "the board's hello has no max_op_ms");
     const roles = this.o.roles ?? {};
-    return (list as Announced[]).map((d): DeviceSpec => {
+    return devices.map((d): DeviceSpec => {
       const id = `${ESP32}.${d.name}`;
       return {
         id,
         provider: ESP32,
         kind: d.kind,
         roles: Object.keys(roles).filter((r) => roles[r] === id),
-        ...describe(d, this.o.config, bound),
+        ...describe(d, config, bound),
       };
     });
   }
@@ -359,9 +417,11 @@ export class Esp32Provider implements Provider {
       if (this.queue.length === 1) queueMicrotask(() => this.flush());
     });
     const ts = this.now();
-    const readings = Array.isArray(got.readings) ? (got.readings as Obj[]) : [];
-    if (readings.length !== wanted.length)
-      throw err("internal", `the board answered a read of ${device} with ${JSON.stringify(got)}`);
+    const readings: unknown[] = Array.isArray(got.readings) ? got.readings : [];
+    const type = (i: number) => spec!.channels.find((c) => c.name === wanted[i])!.type;
+    const fits = (r: unknown, i: number): r is Obj => isObj(r) && (r.value == null || typeof r.value === type(i));
+    if (readings.length !== wanted.length || !readings.every(fits))
+      throw err("internal", `the board answered a read of ${device} with something else than its values`);
     return readings.map((r, i): Reading => {
       const { unit } = spec!.channels.find((c) => c.name === wanted[i])!;
       return {
@@ -370,7 +430,7 @@ export class Esp32Provider implements Provider {
         value: (r.value ?? null) as Value | null,
         ts,
         ...(unit === undefined ? {} : { unit }),
-        ...(typeof r.error === "string" ? { error: r.error } : {}),
+        ...(r.error === undefined ? {} : { error: quoted(r.error) }),
         ...(r.absent === true ? { absent: true as const } : {}),
       };
     });
@@ -430,12 +490,15 @@ export class Esp32Provider implements Provider {
     signal.addEventListener("abort", abort, { once: true });
     try {
       const r = await answer;
+      const measured = measuredOf(r.measured);
+      if (!measured || !REASONS.includes(r.reason) || !Number.isFinite(r.ms))
+        throw err("internal", `the board answered ${device} ${command} with something else than a result`);
       return {
         requested,
-        measured: r.measured as Record<string, Value>,
+        measured,
         clamped: r.clamped === true,
         reason: r.reason as StopReason,
-        ms: Number(r.ms),
+        ms: r.ms as number,
       };
     } finally {
       signal.removeEventListener("abort", abort);
@@ -472,7 +535,7 @@ function describe(
   bound: number,
 ): Pick<DeviceSpec, "description" | "channels" | "commands"> {
   const { motors, sensors, battery } = config.hardware;
-  const broken = d.error ? ` It does not answer now: ${d.error}.` : "";
+  const broken = d.error ? ` It does not answer now; ${d.error}.` : "";
   const number = (name: string, unit: string, description: string, more: Partial<ChannelSpec> = {}): ChannelSpec => ({
     name,
     type: "number",
@@ -511,7 +574,12 @@ function describe(
             resolution: step(d.name),
           }),
           number("speed_deg_s", "deg_s", "Shaft speed, from the time between pulses."),
-          { name: "stalled", type: "boolean", description: "true when its last motion ended because it did not turn." },
+          {
+            name: "stalled",
+            type: "boolean",
+            description:
+              "true when its last motion ended because its encoder counted nothing. With nothing holding the wheel, check two things: hardware.motors min_duty_pct in the robot file (too low, and the motor does not start) and the encoder's wire (the wheel turns uncounted).",
+          },
           number("power_pct", "pct", "Power being applied, signed.", { range: [-100, 100] }),
         ],
         commands: [
@@ -686,5 +754,4 @@ function describe(
         commands: [],
       };
   }
-  throw err("internal", `the board announced "${d.name}" of a kind this driver does not know: "${d.kind}"`);
 }

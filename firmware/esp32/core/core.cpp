@@ -301,7 +301,7 @@ void Core::advanceBoard(uint64_t now) {
   if (board_ == Board::Releasing && hal_->end()) {
     config_ = next_;
     hal_->begin(config_);
-    for (int i = 0; i < config_.motors; i++) wheel_[i].begin(&config_.motor[i], i, hal_, now), wheel_[i].coast();
+    for (int i = 0; i < config_.motors; i++) wheel_[i].begin(&config_.motor[i], config_.max_speed_pct, i, hal_, now), wheel_[i].coast();
     for (int i = 0; i < kMaxSensors; i++) gyro_[i].begin(), sonar_[i] = {}, button_[i] = {};
     pinging_ = -1;
     attached_ = true;
@@ -701,9 +701,9 @@ void Core::pairCommand(int conn, int64_t id, Json::Ref command, Json::Ref args) 
 void Core::settle(Motion& m, Reason reason, bool brake, uint64_t now) {
   for (int i = 0; i < m.n; i++) {
     Wheel& w = wheel_[m.wheel[i]];
+    if (reason == Reason::Stalled) w.stalledNow(now);
     if (brake) w.brake();
     else w.coast();
-    if (reason == Reason::Stalled) w.stalledNow();
   }
   m.reason = reason;
   m.phase = Phase::Settling;

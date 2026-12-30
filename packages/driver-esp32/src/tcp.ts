@@ -67,8 +67,9 @@ export class TcpLineTransport implements LineTransport {
       socket.on("data", (chunk) => {
         const lines = (rest + decoder.write(chunk)).split("\n");
         rest = lines.pop()!;
+        for (const line of [...lines, rest])
+          if (Buffer.byteLength(line) > MAX_LINE) return end("what answers there does not speak lines");
         for (const line of lines) if (line.trim() && this.socket === socket) this.lineCb(line);
-        if (rest.length > MAX_LINE) end("what answers there does not speak lines");
       });
       socket.on("error", (e) => (reason = why(e)));
       socket.on("close", () => end(reason));

@@ -82,7 +82,8 @@ inline void attachInterruptArg(uint8_t pin, void (*isr)(void*), void* arg, int) 
 inline void detachInterrupt(uint8_t pin) { sim::pins[pin].isr = nullptr; }
 inline uint32_t analogReadMilliVolts(uint8_t pin) { return static_cast<uint32_t>(sim::pins[pin].millivolts); }
 
-inline bool ledcAttach(uint8_t pin, uint32_t, uint8_t) {
+inline bool ledcAttach(uint8_t pin, uint32_t hz, uint8_t bits) {
+  if (hz != 20000 || bits != 10) sim::fatal("the PWM of a motor is 20 kHz with 10 bits");
   for (int c = 0; c < 16; c++) {
     if (sim::channel_used[c]) continue;
     for (const sim::Pin& other : sim::pins)

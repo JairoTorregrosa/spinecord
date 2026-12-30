@@ -99,6 +99,7 @@ export class SimPeer implements Peer {
       const b = this.body;
       if (key === "wall_cm") b.wall_cm = v as number | null;
       else if (key === "block") b.block = v as PlantBody["block"];
+      else if (key === "unplugged") this.robot.unplugged = v as Robot["unplugged"];
       else if (key === "turn_by_hand_deg") b.turnByHand(v as number);
       else if (key === "gyro") this.robot.gyro = v as Robot["gyro"];
       else if (key === "slip") b.slip = v as number;

@@ -1,7 +1,9 @@
 // The emulated ESP32 in a world: how far its counts are from where it really went, and what a twin needs of its board.
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Value } from "../../protocol/types";
+import { EXAMPLES } from "../../sim-world/testkit";
 import { NO_NOISE, World } from "../../sim-world/world";
+import { SimWorldProvider } from "../../sim-world/world-provider";
 import { checkTwinnable, SimEsp32 } from "../sim";
 import { carFile, floor, onSim, TestClock } from "../testkit";
 
@@ -81,6 +83,19 @@ test("what the board cannot see stays unseen: a push backwards counts forwards o
   await r.clock.sleep(700);
   expect(await read(r, "pair", "left_deg")).toBeGreaterThan(at); // it rolled on, and the wheel said so
   expect(await read(r, "left", "speed_deg_s")).toBe(0);
+});
+
+test("a released motor coasts, one that turns with any power too", async () => {
+  for (const min_duty_pct of [15, 0]) {
+    const file = carFile((raw) => (raw.hardware.motors.left.min_duty_pct = min_duty_pct));
+    const r = onSim({ file });
+    await r.provider.devices();
+    await r.provider.command("esp32.left", "run_time", { ms: 1000, speed_pct: 50, brake: false }, never());
+    const at = await read(r, "left", "position_deg");
+    await r.clock.sleep(700);
+    // 600 deg/s, and 600 ms from full speed to rest
+    expect(Math.abs((await read(r, "left", "position_deg")) - at - 90)).toBeLessThan(25);
+  }
 });
 
 test("a wall holds the wheels: stalled, and the distance sensor reads 2 cm or closer", async () => {
@@ -203,6 +218,33 @@ describe("a twin's board", () => {
     expect(r.sim.world.pose.x).toBeGreaterThan(1000);
   });
 
+  test("reset, restore, load_world and use_map each leave the gyro at 0; all but reset leave the wheels there too", async () => {
+    const worlds = { oval: EXAMPLES.lineOval };
+    for (const [command, args, wheels] of [
+      ["reset", {}, "kept"],
+      ["reset", { heading_deg: 135 }, "kept"],
+      ["restore", {}, 0],
+      ["load_world", { world: "oval" }, 0],
+      ["use_map", { map: "oval" }, 0],
+    ] as const) {
+      const r = onSim();
+      const room = new SimWorldProvider({ host: r.sim, worlds });
+      await r.provider.devices();
+      await pair(r, "rotate", { angle_deg: 90, speed_pct: 30 });
+      const [angle, left] = [await read(r, "gyro", "angle_deg"), await read(r, "pair", "left_deg")];
+      expect(Math.abs(angle - 90)).toBeLessThan(5);
+      expect(left).not.toBe(0);
+      await room.command("sim.world", command, { ...args }, never());
+      expect(Math.abs(await read(r, "gyro", "angle_deg"))).toBeLessThan(0.1);
+      expect(await read(r, "pair", "left_deg")).toBe(wheels === "kept" ? left : wheels);
+      // and a turn from there ends where it should
+      const from = r.sim.world.pose.th;
+      await pair(r, "rotate", { angle_deg: -60, speed_pct: 30 });
+      expect(Math.abs(deg(r.sim.world.pose.th - from) + 60)).toBeLessThan(5);
+      expect(Math.abs((await read(r, "gyro", "angle_deg")) + 60)).toBeLessThan(5);
+    }
+  });
+
   test("what a world cannot model is refused, named, and changes nothing", () => {
     const with_ = (name: string, sensor: object) => carFile((raw) => (raw.hardware.sensors[name] = sensor)).hardware;
     const flat = floor();
@@ -298,6 +340,11 @@ test("a gyro feels the turn of the hand that carries the robot, all of it and on
     await r.clock.sleep(500);
     expect(Math.abs((await read(r, "gyro", "angle_deg")) - felt)).toBeLessThan(0.5);
   }
+  // put back at the start before the gyro felt the hand: it starts at 0, and stays there
+  r.sim.world.carry({ x: 900, y: 950, th: 1 });
+  r.sim.world.setPose({ x: 1000, y: 1000, th: 0 });
+  await r.clock.sleep(500);
+  expect(Math.abs(await read(r, "gyro", "angle_deg"))).toBeLessThan(0.5);
   // another world is no turn
   r.sim.setWorld(new World(floor(), 1));
   await r.clock.sleep(500);

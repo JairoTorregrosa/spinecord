@@ -134,6 +134,8 @@ export interface ProgramStep {
   clamped?: true;
   /** Why the step's call sent nothing: its target is under the drivetrain's smallest move. */
   note?: string;
+  /** What the step's call found wrong with its move: a wheel that is blocked, a sensor that turns the other way. */
+  problem?: string;
   ms: number;
 }
 export interface ProgramResult {
@@ -184,6 +186,13 @@ const MAX_STEPS = 500;
 const round1 = (x: number) => Math.round(x * 10) / 10;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const WHEELS = ["left_deg", "right_deg", "position_deg"]; // the channels that read an encoder (CONTRACT §2.3)
+/** Why a move that ran out of time may not be only too long: the angles it was asked and measured nothing of. */
+function countedNothing(asked: Record<string, Value>, measured: Record<string, Value>): string | undefined {
+  const still = Object.keys(asked).filter((k) => typeof asked[k] === "number" && asked[k] !== 0 && measured[k] === 0);
+  if (!still.length) return undefined;
+  const what = still.map((k) => `${k} counted nothing of the ${round1(Math.abs(asked[k] as number))} asked`);
+  return `${what.join(" and ")} before the time ended: a wheel is blocked, its motor does not start or its encoder does not count.`;
+}
 /** The coarsest `resolution` the named channels of a device declare; 0 when none declares one. */
 const resolutionOf = (d: DeviceSpec, names: string[]): number =>
   Math.max(0, ...d.channels.filter((c) => names.includes(c.name)).map((c) => c.resolution ?? 0));
@@ -1043,6 +1052,8 @@ class RuntimeImpl implements LocalRuntime {
       broken: async (error) => error,
     });
     if (!at) await look(); // nothing was sent
+    if (run.reason === "timeout" && run.ops)
+      problem = countedNothing({ left_deg: target.l * count, right_deg: target.r * count }, measured());
     const result = this.wholeResult(o.report, measured(), o.clamps, run, problem, t0);
     if (o.note) result.data = { ...(result.data as object), note: o.note };
     return result;
@@ -1866,13 +1877,15 @@ class RuntimeImpl implements LocalRuntime {
             resolutionOf(pair.spec, WHEELS),
             (deg) => Math.max(WHEEL_SHORT_DEG, 0.1 * deg),
           )
-        : undefined);
+        : run.reason === "timeout" && run.chunks
+          ? countedNothing({ left_deg: L, right_deg: R }, measured)
+          : undefined);
     return {
       data: {
         requested,
         applied,
         measured,
-        ...clampFields(problem ? "stalled" : run.reason, clamps, run.clamped),
+        ...clampFields(problem && run.reason === "completed" ? "stalled" : run.reason, clamps, run.clamped),
         ...(run.readings ? { readings: run.readings } : {}),
         ...(problem ? { problem } : {}),
         ...(note ? { note } : {}),
@@ -2010,17 +2023,21 @@ class RuntimeImpl implements LocalRuntime {
           signal,
         );
       const total: Record<string, Value> = {};
-      const done = (reason: StopReason, byDevice: boolean, ops: number): RuntimeResult => ({
-        data: {
-          requested,
-          applied,
-          measured: total,
-          ...clampFields(reason, clamps, byDevice),
-          ...(reason === "condition_met" && mon?.readings() ? { readings: mon.readings() } : {}),
-          ...(ops > 1 ? { chunks: ops } : {}),
-          ms: Math.round(this.clock.now() - t0),
-        },
-      });
+      const done = (reason: StopReason, byDevice: boolean, ops: number): RuntimeResult => {
+        const problem = reason === "timeout" ? countedNothing(applied, total) : undefined;
+        return {
+          data: {
+            requested,
+            applied,
+            measured: total,
+            ...clampFields(reason, clamps, byDevice),
+            ...(reason === "condition_met" && mon?.readings() ? { readings: mon.readings() } : {}),
+            ...(problem ? { problem } : {}),
+            ...(ops > 1 ? { chunks: ops } : {}),
+            ms: Math.round(this.clock.now() - t0),
+          },
+        };
+      };
       // A watch that cannot evaluate the condition ends the command with its error and what was measured.
       const watched = async (poll: Promise<boolean> | undefined): Promise<boolean> => {
         try {
@@ -2443,6 +2460,7 @@ class RuntimeImpl implements LocalRuntime {
         ...(isObj(data.measured) ? { measured: data.measured as Record<string, Value> } : {}),
         ...(data.clamped === true ? { clamped: true as const } : {}),
         ...(typeof data.note === "string" ? { note: data.note } : {}),
+        ...(typeof data.problem === "string" ? { problem: data.problem } : {}),
       };
       if (reason === "preempted") {
         record({ path, tool, ok: false, reason, ...did, ms: ms() });

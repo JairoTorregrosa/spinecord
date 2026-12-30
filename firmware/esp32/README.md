@@ -43,7 +43,7 @@ Disconnect the USB cable and the battery first.
 | Right motor, driver inputs | 27 (`in1`), 33 (`in2`) |
 | Left encoder, one channel, 20 slots | 34 |
 | Right encoder, one channel, 20 slots | 35 |
-| HC-SR04 | trig 23, echo 32 |
+| HC-SR04 | trig 23, echo 32 through a divider (see Signals); its VCC on the 5 V that feeds the ESP32, at the `5V` (`VIN`) pin, and its GND on a `GND` of the ESP32 |
 | MPU6050 | SDA 21, SCL 22, on 3.3 V |
 
 **Power.** The motors and the ESP32 are fed apart, and their grounds are joined:
@@ -85,8 +85,8 @@ Then the same with `"device":"right"`, and both with `"device":"pair","command":
 | `"code":"unauthorized"`, `say hello first` | You pressed Enter more than a second after the answer to the hello. |
 | `"code":"busy"` | You pressed Enter before that answer. |
 | `"code":"misconfigured"` | The message names the field of the hello that is wrong. |
-| `"reason":"stalled"` and the wheel did not turn | No motor power, the driver asleep, a loose wire, or something holds the wheel. |
-| `"reason":"stalled"` and the wheel did turn | The encoder does not count: its power, its pin, the disc in its slot. The wheel speeds up before it is switched off: the board takes it for a blocked one and gives it more power. |
+| `"reason":"stalled"` and the wheel did not turn | No motor power, the driver asleep, a loose wire, something holds the wheel, or the motor needs more power to start than the board gives it: measure its `min_duty_pct` (step 4). |
+| `"reason":"stalled"` and the wheel did turn | The encoder does not count: its power, its pin, the disc in its slot. The first time the wheel speeds up before it is switched off: the board takes it for a blocked one and gives it more power, once. |
 | The wheel turns backward | Add `"invert":true` to that motor, or swap its two wires. Both motors must turn forward to drive the robot forward. |
 | The other wheel turns | The two motors are swapped. |
 
@@ -95,7 +95,7 @@ Then the same with `"device":"right"`, and both with `"device":"pair","command":
 Two numbers describe a motor. Wheels in the air, a charged battery, the hello above with three changes: `"max_speed_pct":100`, and in both motors `"rated_deg_s":5000` (more than the motor can do, so that the board holds nothing back) and `"min_duty_pct":0`.
 
 - **`rated_deg_s`**, the speed at full power. Run `{"ms":400,"speed_pct":100}` and then `{"ms":900,"speed_pct":100}`, each after its own hello. The difference takes the start and the brake out: `rated_deg_s` = (degrees of the second − degrees of the first) / 0.5. For example (1008 − 414) / 0.5 = 1188. A little less than your number is a good choice: a battery that runs down reaches it for longer.
-- **`min_duty_pct`**, the power under which the motor does not turn. Put the `rated_deg_s` you measured in the hello first, and leave `"min_duty_pct":0`. Run `{"ms":140,"speed_pct":10}`, then 15, 20 and so on up to 50, each after its own hello (`"ms":100` with a two-channel encoder). It is the last power that measured 0 degrees. In such a short run the board does not correct the power yet, so `speed_pct` is the power. Without this number the board uses 15. A number that is too low is not a failure: the board gives a wheel that does not start more power until it does, only later.
+- **`min_duty_pct`**, the power under which the motor does not turn. Put the `rated_deg_s` you measured in the hello first, and leave `"min_duty_pct":0`. Run `{"ms":140,"speed_pct":10}`, then 15, 20 and so on until it turns, up to 90, each after its own hello (`"ms":100` with a two-channel encoder). It is the first power that did not measure 0 degrees. In such a short run the board does not correct the power yet, so `speed_pct` is the power. Without this number the board uses 15. With a number that is too low the wheel starts late, because the board raises the power of a wheel that does not start to 60 %, and only the first time: after a `stalled` it does so again when the wheel has given a count, or after a new hello. A motor that needs more than 60 % never starts without its number.
 
 Put both numbers in the hello, lower `max_speed_pct` again, and repeat step 3. Then the first drive on the floor: the robot in open space, `run_pair` of 180 degrees at 20 %.
 
@@ -115,13 +115,14 @@ What the network can and cannot do:
 
 - A client without the token cannot drive the robot or stop one that drives.
 - Nothing is encrypted: whoever is on the same network can read the traffic, and could change it on its way.
+- The board does not prove that it is the board. Whoever answers as `car.local` in its place is sent the wiring and can invent every answer, and by passing on what your board asks it can get your computer's proof and drive the robot. The token itself is never sent.
 - Anyone on the network can keep new clients out. After 5 wrong tokens in a row the board refuses every new TCP connection for 10 seconds, yours included, and whoever sent them can go on; so can someone who only opens connections and leaves no place free. A client that is already connected keeps the robot, and the USB cable always works.
 
 So use a network whose people you trust, not a public one. Without a network the whole protocol works over USB, and there no token is asked for.
 
 ## Safety
 
-The motors brake when the client goes silent for 1 s or its connection closes, when a command reaches its time bound (3 s at most), and on `stop`. A wheel that is driven and gives no count gets more power for about a third of a second, up to all of it whatever `max_speed_pct` says, and is then switched off: a blocked wheel pushes hard for a moment, and one with a broken encoder spins fast. If the control task hangs for 0.5 s the chip switches the motors off and restarts. `PROTOCOL.md` has the exact rules. While the board starts, its pins float for a moment and then are pulled down; a DRV8833 pulls its own inputs down too.
+The motors brake when the client goes silent for 1 s or its connection closes, when a command reaches its time bound (3 s at most), and on `stop`. A wheel that is driven and gives no count gets more power for about a third of a second, up to 60 % (or `max_speed_pct` or `min_duty_pct`, when one is higher), and is then switched off: a blocked wheel pushes for a moment, and one with a broken encoder spins faster than it was told, 700 deg/s on a motor of 1200. The next tries give it no extra power until it counts again or a client says hello. If the control task hangs for 0.5 s the chip switches the motors off and restarts. `PROTOCOL.md` has the exact rules. While the board starts, its pins float for a moment and then are pulled down; a DRV8833 pulls its own inputs down too.
 
 This is not an emergency stop. Keep a switch in the motor supply within reach.
 
@@ -139,4 +140,4 @@ c++ -std=c++17 -o firmware-host host/main.cpp
 
 On Windows with MinGW add `-static`.
 
-What no test here covers: real timing (interrupts, the PWM's wave, I2C on a long wire), the radio, the TCP stack of the chip, and everything electrical.
+What no test here covers: real timing (interrupts, the PWM's wave, I2C on a long wire), races between the chip's two processors (the simulated chip runs one task at a time), the radio, the TCP stack of the chip, and everything electrical.
