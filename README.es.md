@@ -74,6 +74,8 @@ Dile a tu agente de código: "spinecord no funciona. Corre su doctor y arréglal
 
 ## Más
 
+Un archivo describe cada robot, y `--robot <archivo>` arranca el robot de ese archivo con el driver que el archivo nombra ([cómo](docs/manual.md#choose-the-robots)).
+
 Todo lo demás está escrito para agentes de código y desarrolladores: el [manual](docs/manual.md), [`AGENTS.md`](AGENTS.md), [`CONTRACT.md`](CONTRACT.md) y [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 Licencia MIT. Las piezas 3D vienen de la biblioteca LDraw, CC BY 4.0 ([atribución](apps/twin-view/meshes/ATTRIBUTION.md)). Código de terceros y sus licencias: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
