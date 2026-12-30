@@ -264,6 +264,8 @@ For the real one:
 bun apps/local/main.ts --print-add --esp32 ~/my-robot/car.json --token-file ~/car-token
 ```
 
+The token file is plain text with the token alone, and yours alone to read: `chmod 600 ~/car-token` on macOS and Linux.
+
 `--address <host[:port]>` replaces the file's address. Without `--token-file` the token comes from the environment variable `SPINECORD_ESP32_TOKEN`, which reaches the server only when the client that starts it passes it on. A board that is off or out of reach does not stop the server: `list_robots` shows it `offline` with what to check, and it is `online` when it answers. Keep the car still for its first second online: the board measures the gyro's bias. One server drives a board at a time: the one started last takes it, and an earlier one lists the car `offline`, says that another server drives it, and has it back when that one ends.
 
 The wheels of the example are measured in steps of 18 degrees, about 1 cm of travel, so a drive ends within a step of what was asked. Turns end by the gyro.

@@ -46,6 +46,7 @@ Without `twin`, `--twin` refuses the family's files. With it, a person has the r
 
 - `host`: the simulated device in a `World` of `packages/sim-world`, which has the room, the physics and the sensors. It has `world`, `tick()` (run up to the clock) and `setWorld()`.
 - `providers`: the family's real provider talking to that device, so that the twin runs the code the robot runs. The car's talks to an emulated board that answers as the firmware does.
+- `close`: ends what the simulated device runs by itself, if anything.
 
 `check` validates the family's part of the file's `twin`, `fit` refuses a room the twin cannot live in, `describe` and `warnings` are for `--doctor`. The emulator goes in `packages/sim-<x>`, which may import `driver-<x>` and `sim-world`.
 

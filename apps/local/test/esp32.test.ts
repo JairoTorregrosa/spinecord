@@ -1,7 +1,7 @@
 // An ESP32 robot in the server: how it is configured, that its token is never shown, its link over a real TCP socket to
 // an emulated board, and the twin of the example car driven through MCP.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TOKEN_ENV } from "../../../packages/driver-esp32/src/token";
@@ -45,6 +45,58 @@ function withEnv<T>(token: string | undefined, use: () => T): T {
 }
 
 describe("configured", () => {
+  test("a token given in place of its file is printed by nothing, --doctor's commands included", async () => {
+    const args = ["--esp32", CAR, "--token-file", SECRET];
+    expect(() => loadConfig(args)).toThrow("never the token");
+    const claude = `spinecord:\n  Scope: Local config\n  Args: ${MAIN} ${args.join(" ")}\n`;
+    for (const out of ["", claude]) {
+      const run = async () => ({ code: out ? 0 : 1, out, timedOut: false });
+      const { lines } = await doctor(
+        { robotArgs: args, assistant: false },
+        { ...realProbes(), which: () => "claude", run },
+      );
+      expect(JSON.stringify(lines)).toContain("--token-file <file>");
+      expect(JSON.stringify(lines)).not.toContain(SECRET);
+    }
+  });
+  test("--doctor warns of a token file others can open, where files have permissions", async () => {
+    const at = async (mode: number | null, filesOnly = false) => {
+      const run = async () => ({ code: 1, out: "", timedOut: false });
+      const o = { robotArgs: ["--esp32", CAR, "--token-file", KEY], assistant: false, filesOnly };
+      const { lines } = await doctor(o, { ...realProbes(), run, mode: (path) => (expect(path).toBe(KEY), mode) });
+      return lines.find((l) => l.check === "token file car");
+    };
+    for (const open of [0o100644, 0o100640, 0o100604])
+      expect(await at(open)).toMatchObject({ status: "warn", next: `chmod 600 "${KEY}"` });
+    for (const fine of [0o100600, 0o100400, null]) expect(await at(fine)).toBeUndefined();
+    expect(await at(0o100644, true)).toBeUndefined();
+    if (process.platform !== "win32") {
+      chmodSync(KEY, 0o640);
+      expect(realProbes().mode(KEY)! & 0o777).toBe(0o640);
+    } else expect(realProbes().mode(KEY)).toBeNull();
+  });
+  test("a file without driver whose hardware is an ESP32's is told so, not that its ports are wrong", () => {
+    const { driver, ...anonymous } = JSON.parse(readFileSync(CAR, "utf8"));
+    expect(driver).toBe("esp32");
+    const path = file("anonymous.json", anonymous);
+    for (const flag of ["--twin", "--robot", "--ev3"])
+      expect(() => loadConfig([flag, path])).toThrow(/driver is missing.*add "driver": "esp32"/);
+  });
+  test("--doctor warns of a wheel in millimetres, for the robot and for its twin", async () => {
+    const car = JSON.parse(readFileSync(CAR, "utf8"));
+    car.profile.drivetrain.wheel_diameter_cm = 65;
+    const path = file("mm.json", car);
+    const wheels = async (...robotArgs: string[]) =>
+      (await doctor({ robotArgs, assistant: false, filesOnly: true }, realProbes())).lines.filter((l) =>
+        l.check.startsWith("wheel"),
+      );
+    for (const args of [
+      ["--twin", path],
+      ["--esp32", path, "--token-file", KEY],
+    ])
+      expect(await wheels(...args)).toMatchObject([{ status: "warn", next: expect.stringContaining("write 6.5") }]);
+    expect(await wheels("--twin", CAR, "--twin")).toEqual([]);
+  });
   test("by its flags, by --robot, and by an entry of a config file", () => {
     const at = { host: "10.0.0.7", port: 8770 };
     expect(source("--esp32", CAR, "--token-file", KEY)).toMatchObject({
@@ -72,7 +124,7 @@ describe("configured", () => {
       expect(start("--esp32", CAR)).toThrow(
         "give --token-file <a file that holds only the token>, or set " + TOKEN_ENV,
       );
-      expect(start("--esp32", CAR, "--token-file", join(tmp, "gone"))).toThrow("--token-file: cannot read");
+      expect(start("--esp32", CAR, "--token-file", join(tmp, "gone"))).toThrow("--token-file: there is no file");
       expect(start("--esp32", CAR, "--token-file", file("short.txt", "too-short"))).toThrow("16 to 128");
       const entry = { source: "esp32", robot: CAR };
       expect(start("--config", file("d.json", { robots: [entry] }))).toThrow("robots[0].token_file");
@@ -218,8 +270,8 @@ describe("over a real socket", () => {
       const b = await start();
       await until("the second server online", online(b));
       await sleep(400); // the first one has asked again
+      await until("the first server offline between its questions", async () => (await robot(a)).link === "offline");
       expect(await robot(a)).toMatchObject({
-        link: "offline",
         connect: expect.stringMatching(/^esp32: another server drives this robot\. Nothing is wrong with it/),
       });
       const refused = (await drive(a)) as any;
@@ -367,6 +419,21 @@ describe("the twin of the example car", () => {
       await s.closeStdin();
     }
   }, 40_000);
+
+  test("shut down, its board's time ends too: nothing of it keeps the process alive", async () => {
+    const twinOf = loadConfig(["--twin", CAR]);
+    const clock = new FakeClock();
+    let naps = 0;
+    const sleepOf = clock.sleep.bind(clock);
+    clock.sleep = (ms, signal) => (naps++, sleepOf(ms, signal));
+    const fleet = await buildFleet(twinOf, { log: () => {}, clock });
+    await callTool(fleet.robots, "drive", { robot_id: "car-sim", distance_cm: 10 });
+    await fleet.shutdown();
+    await sleep(50);
+    naps = 0;
+    await sleep(50);
+    expect(naps).toBe(0);
+  });
 
   test("in real time, a stop in the middle of a drive stops it there", async () => {
     const s = await startServer(["--twin", CAR], MAIN);

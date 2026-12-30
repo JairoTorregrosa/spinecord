@@ -1,7 +1,7 @@
 // The provider over a real TCP socket on this computer, against boards that misbehave. (packages/sim-esp32/test has the
 // same socket with the emulated board behind it.)
-import { afterEach, expect, test } from "bun:test";
-import { createServer, type Server, type Socket } from "node:net";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { createServer, Socket, type Server } from "node:net";
 import { RuntimeError } from "../../protocol/types";
 import type { BoardConfig } from "../src/board-config";
 import { Esp32Provider } from "../src/provider";
@@ -466,4 +466,16 @@ test("a provider that was closed opens nothing", async () => {
   await provider.close();
   expect((await failure(provider.devices())).message).toContain("this link was closed");
   expect((await failure(run(provider))).code).toBe("robot_offline");
+});
+
+// what it saves cannot be timed here: this computer answers its own packets too soon for a line to wait
+test("the connection sends each line at once: a stop does not wait for the answer to the line before it", async () => {
+  const set = spyOn(Socket.prototype, "setNoDelay");
+  try {
+    const { provider } = await board();
+    await provider.devices();
+    expect(set).toHaveBeenCalledWith(true);
+  } finally {
+    set.mockRestore();
+  }
 });

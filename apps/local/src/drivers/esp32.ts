@@ -129,12 +129,14 @@ const twin: FamilyTwin = {
       dead_duty_pct,
       ...time,
     });
+    const { config, token } = sim;
+    const provider = new Esp32Provider(sim.link(), { config, token, roles: robot.profile.roles, ...time });
+    // a board's time goes on while somebody is connected
     return {
       host: sim,
       view: viewOf(robot, sim, s.build?.drive),
-      providers: [
-        new Esp32Provider(sim.link(), { config: sim.config, token: sim.token, roles: robot.profile.roles, ...time }),
-      ],
+      providers: [provider],
+      close: () => provider.close(),
     };
   },
   describe(s) {
@@ -181,6 +183,7 @@ export const ESP32_FAMILY: RobotFamily = {
   id: ESP32,
   provider: ESP32,
   keys: ["hardware", "pair", "address"],
+  hardware: ["motors", "sensors", "battery"],
   help: {
     shape: `{driver: "${ESP32}", hardware, profile, pair?, address?, twin?, description?, name?}`,
     notes: `Its
@@ -224,6 +227,18 @@ export const esp32: Driver<Esp32Source> = {
       address: whereItIs(address, "address", c),
       token: readToken(token_file === undefined ? undefined : c.path(token_file, "token_file"), c.at("token_file")),
     };
+  },
+  warnings({ token: { file } }, mode) {
+    const bits = file === undefined ? null : mode(file);
+    return bits !== null && bits & 0o077
+      ? [
+          {
+            check: "token file",
+            reason: `other users of this computer can open ${file} (mode ${(bits & 0o777).toString(8)}), and whoever has the token can drive the robot`,
+            next: `chmod 600 "${file}"`,
+          },
+        ]
+      : [];
   },
   attach(s, c) {
     const at = showAddress(s.address);
