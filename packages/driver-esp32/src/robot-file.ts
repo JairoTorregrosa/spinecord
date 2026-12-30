@@ -7,8 +7,6 @@ import { MAX_OP_MS, readBoardConfig, type BoardConfig, type Esp32Hardware } from
 /** The family of these files and the provider id of their devices. */
 export const ESP32 = "esp32";
 export const DEFAULT_PORT = 8770;
-/** What the board takes in one line, bytes. */
-export const MAX_LINE_IN = 2048;
 
 export interface BoardAddress {
   host: string;
@@ -102,13 +100,6 @@ export function parseEsp32File(raw: unknown, where: string): Esp32RobotFile {
     if (sensors[heading]?.type !== "mpu6050" || d.heading.channel !== "angle_deg")
       fail("profile.drivetrain.heading", `must be channel "angle_deg" of an mpu6050 of this robot`);
   }
-  // the hello goes in one line, with the longest id and the answer to the nonce beside the configuration
-  const line = JSON.stringify({ op: "hello", id: Number.MAX_SAFE_INTEGER, mac: "0".repeat(64), config });
-  if (Buffer.byteLength(line) > MAX_LINE_IN)
-    fail(
-      "hardware",
-      `is ${Buffer.byteLength(line)} bytes as the board reads it, over its ${MAX_LINE_IN}: use shorter names`,
-    );
   return {
     hardware: file.hardware,
     profile,

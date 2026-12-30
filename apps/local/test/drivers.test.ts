@@ -41,7 +41,7 @@ type Tool = (name: string, args?: Record<string, unknown>) => Promise<any>;
 
 describe("a family only the registry knows", () => {
   test("--robot runs it, with its driver's flags: listed offline with its hint, then online and moving", async () => {
-    const config = load("--robot", TOY, "--address", "shelf 2", "--toy-key", "keys/toy.pem");
+    const config = load("--robot", TOY, "--wire", "shelf 2", "--toy-key", "keys/toy.pem");
     expect(config.robots).toMatchObject([
       { source: "toy-wire", id: "spinner", name: "Trompo", address: "shelf 2", key: join(REPO, "keys", "toy.pem") },
     ]);
@@ -94,11 +94,11 @@ describe("a family only the registry knows", () => {
 
   test("the help, the doctor and --print-add know it", async () => {
     const help = usage(WITH_TOY);
-    expect(help).toContain("(ev3, toy; absent: ev3)");
-    expect(help).toContain("  --toy-wire <robot.json>        a toy on a wire\n    --address <where> ");
+    expect(help).toContain("(ev3, esp32, toy; absent: ev3)");
+    expect(help).toContain("  --toy-wire <robot.json>        a toy on a wire\n    --wire <where> ");
     expect(help).toContain('{"source": "toy-wire", "robot": path, "address": s},');
     expect(help).toContain('A robot file of driver "toy" is {driver, hardware: {wheels}, profile, pair}.');
-    const robotArgs = ["--robot", TOY, "--address", "a", "--twin", TOY];
+    const robotArgs = ["--robot", TOY, "--wire", "a", "--twin", TOY];
     const { lines, code } = await doctor(
       { robotArgs, assistant: false, filesOnly: true, drivers: WITH_TOY },
       realProbes(),
@@ -110,16 +110,16 @@ describe("a family only the registry knows", () => {
       ["warn", "lights spinner-sim", "they are bright"],
       ["warn", "draft spinner-sim", "2 unconfirmed (2 change how it moves): port right_motor; front"],
     ]);
-    const args = ["--robot", "toy.json", "--toy-key=k.pem", "--address", "a"];
+    const args = ["--robot", "toy.json", "--toy-key=k.pem", "--wire", "a"];
     expect(addCommand({ platform: "linux", repo: "/r", args }, "/home/x", WITH_TOY)).toEndWith(
-      '--robot "/r/toy.json" --toy-key "/r/k.pem" --address a',
+      '--robot "/r/toy.json" --toy-key "/r/k.pem" --wire a',
     );
   });
 
   test("no page takes the name of its provider", async () => {
     await running(load("--twin", TOY, "--pages"), async (fleet) => {
       const url = fleet.pages!.url;
-      expect(await (await fetch(url)).text()).toContain('<meta name="spinecord-reserved" content="ev3 sim toy">');
+      expect(await (await fetch(url)).text()).toContain('<meta name="spinecord-reserved" content="ev3 sim esp32 toy">');
       const page = await fakePage({ url, robot: "pages", name: "toy" });
       expect((await page.closed).reason).toBe('name "toy" is reserved for the robot\'s own devices');
     });
@@ -132,20 +132,22 @@ describe("refused at start", () => {
     expect(wrong).toThrow(`--ev3 ${TOY}: this file is of driver "toy", and ev3 drives robots of "ev3"`);
     expect(wrong).toThrow(`start it with --robot ${TOY}`);
     expect(wrong).toThrow('correct "driver" in the file');
-    expect(loading("--toy-wire", EXAMPLE.robot, "--address", "a")).toThrow('this file is of driver "ev3"');
+    expect(loading("--toy-wire", EXAMPLE.robot, "--wire", "a")).toThrow('this file is of driver "ev3"');
   });
   test("a driver no one has, or the name of a way to reach a family", () => {
     const of = (driver: unknown) => loading("--robot", file("d.json", { ...TOY_FILE, driver }));
-    expect(of("boat")).toThrow('driver "boat" is not a robot family of this server (ev3, toy)');
+    expect(of("boat")).toThrow('driver "boat" is not a robot family of this server (ev3, esp32, toy)');
     expect(of("ev3dev")).toThrow('a way to reach the family "ev3", chosen with --ev3dev');
     expect(of(3)).toThrow("driver must be a non-empty string");
-    expect(() => loadConfig(["--robot", TOY])).toThrow('driver "toy" is not a robot family of this server (ev3)');
+    expect(() => loadConfig(["--robot", TOY])).toThrow(
+      'driver "toy" is not a robot family of this server (ev3, esp32)',
+    );
   });
   test("a driver's flag without a robot of that driver, and two robots its flags would hold for", () => {
-    expect(loading("--twin", TOY, "--address", "a")).toThrow("--address needs --toy-wire");
-    expect(loading("--robot", TOY, "--address", "a", "--port", "9001")).toThrow("--port needs --ev3");
-    expect(loading("--robot", TOY, "--toy-wire", TOY, "--address", "a")).toThrow("their flags would hold for both");
-    expect(loading("--robot", TOY)).toThrow("a toy needs --address");
+    expect(loading("--twin", TOY, "--wire", "a")).toThrow("--wire needs --toy-wire");
+    expect(loading("--robot", TOY, "--wire", "a", "--port", "9001")).toThrow("--port needs --ev3");
+    expect(loading("--robot", TOY, "--toy-wire", TOY, "--wire", "a")).toThrow("their flags would hold for both");
+    expect(loading("--robot", TOY)).toThrow("a toy needs --wire");
   });
   test("its file's own parts are checked by its family, the shared ones as every family's", () => {
     const of = (over: object) => loading("--twin", file("w.json", { ...TOY_FILE, ...over }));

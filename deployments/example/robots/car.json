@@ -1,0 +1,84 @@
+{
+  "description": "Example robot (not a default): a two-wheeled car with an ESP32 that runs firmware/esp32, wired as firmware/esp32/README.md shows. `hardware` says which pin of the board does what (firmware/esp32/PROTOCOL.md): two gear motors on a two-channel driver, a slotted disc of 20 slots on each wheel, an HC-SR04 that looks forward and an MPU6050 lying flat. `pair` names the drive motors, `address` is where the board is (`<name>.local` with the name it was provisioned with, or its IP address); its token is never in this file. `profile` is a contract RobotProfile (CONTRACT.md §3): the heading of a move, and of a turn, is the gyro's. The speed limit is low on purpose, and `rated_deg_s` is what such motors do at about 6 V: measure both on your car. `twin.body` is the footprint of a common acrylic kit.",
+  "driver": "esp32",
+  "address": "car.local",
+  "pair": {
+    "left": "left",
+    "right": "right"
+  },
+  "hardware": {
+    "motors": {
+      "left": {
+        "in1": 25,
+        "in2": 26,
+        "encoder": {
+          "pin": 34,
+          "counts_per_rev": 20
+        },
+        "rated_deg_s": 1200
+      },
+      "right": {
+        "in1": 27,
+        "in2": 33,
+        "encoder": {
+          "pin": 35,
+          "counts_per_rev": 20
+        },
+        "rated_deg_s": 1200
+      }
+    },
+    "sensors": {
+      "front": {
+        "type": "hc-sr04",
+        "trig": 23,
+        "echo": 32
+      },
+      "gyro": {
+        "type": "mpu6050",
+        "sda": 21,
+        "scl": 22
+      }
+    }
+  },
+  "profile": {
+    "id": "car",
+    "roles": {
+      "left_wheel": "esp32.left",
+      "right_wheel": "esp32.right",
+      "front": "esp32.front",
+      "gyro": "esp32.gyro"
+    },
+    "drivetrain": {
+      "type": "differential",
+      "pair_device": "esp32.pair",
+      "wheel_diameter_cm": 6.5,
+      "axle_track_cm": 13.8,
+      "forward_sign": 1,
+      "max_drive_cm": 100,
+      "max_turn_deg": 360,
+      "heading": {
+        "device": "gyro",
+        "channel": "angle_deg"
+      }
+    },
+    "limits": {
+      "max_speed_pct": 40,
+      "max_command_ms": 15000,
+      "max_program_ms": 120000,
+      "max_loop_ms": 60000
+    },
+    "notes": [
+      "The wheels are measured in steps of 18 degrees, about 1 cm of travel.",
+      "The distance sensor looks forward from the front edge."
+    ]
+  },
+  "twin": {
+    "body": {
+      "front_cm": 8,
+      "back_cm": 13,
+      "half_width_cm": 8.2,
+      "distance_sensor_x_cm": 8,
+      "distance_sensor_z_cm": 6
+    }
+  }
+}

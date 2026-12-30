@@ -67,14 +67,14 @@ const toy: Driver<ToySource> = {
   id: "toy-wire",
   family,
   help: {
-    flags: "  --toy-wire <robot.json>        a toy on a wire\n    --address <where>            where it is",
+    flags: "  --toy-wire <robot.json>        a toy on a wire\n    --wire <where>               where it is",
     config: '{"source": "toy-wire", "robot": path, "address": s}',
   },
-  flags: { address: { type: "string" }, "toy-key": { type: "string", path: true } },
+  flags: { wire: { type: "string" }, "toy-key": { type: "string", path: true } },
   fromFlags(flags, c) {
-    if (flags.address === undefined) throw new Error("a toy needs --address <where>");
+    if (flags.wire === undefined) throw new Error("a toy needs --wire <where>");
     const key = flags["toy-key"];
-    return { address: String(flags.address), ...(key === undefined ? {} : { key: c.path(key, "toy-key") }) };
+    return { address: String(flags.wire), ...(key === undefined ? {} : { key: c.path(key, "toy-key") }) };
   },
   fromEntry({ address }, c) {
     if (typeof address !== "string") throw new Error(`${c.at("address")} must be a string`);
