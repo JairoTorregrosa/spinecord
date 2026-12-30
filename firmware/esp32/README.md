@@ -122,7 +122,7 @@ So use a network whose people you trust, not a public one. Without a network the
 
 ## Safety
 
-The motors brake when the client goes silent for 1 s or its connection closes, when a command reaches its time bound (3 s at most), and on `stop`. A wheel that is driven and gives no count gets more power for about a third of a second, up to 60 % (or `max_speed_pct` or `min_duty_pct`, when one is higher), and is then switched off: a blocked wheel pushes for a moment, and one with a broken encoder spins faster than it was told, 700 deg/s on a motor of 1200. It gets that extra power once each way every 5 s, until it counts again or a client says hello. If the control task hangs for 0.5 s the chip switches the motors off and restarts. `PROTOCOL.md` has the exact rules. While the board starts, its pins float for a moment and then are pulled down; a DRV8833 pulls its own inputs down too.
+The motors brake when the client goes silent for 1 s or its connection closes, when a command reaches its time bound (3 s at most), and on `stop`. A wheel that is driven and gives no count gets more power for about a third of a second, up to 60 % (or `max_speed_pct` or `min_duty_pct`, when one is higher), and is then switched off: a blocked wheel pushes for a moment, and one with a broken encoder spins faster than it was told, 700 deg/s on a motor of 1200. After that it gets no extra power the same way for 5 s, until it counts again or a client says hello. If the control task hangs for 0.5 s the chip switches the motors off and restarts. `PROTOCOL.md` has the exact rules. While the board starts, its pins float for a moment and then are pulled down; a DRV8833 pulls its own inputs down too.
 
 This is not an emergency stop. Keep a switch in the motor supply within reach.
 

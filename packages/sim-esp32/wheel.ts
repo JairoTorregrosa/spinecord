@@ -15,7 +15,8 @@ const OVERDUE_US = 100_000; // and this much later
 const PUSH_MIN = 60; // percent: the limit, unless the config allows or asks for more
 const PUSH_US = 200_000; // from the power it had to the limit
 const PUSHED_US = 150_000; // at the limit, before the wheel counts as stalled
-const PUSH_EVERY_US = 5_000_000; // one push each way in this time, until the wheel counts
+const PUSH_EVERY_US = 5_000_000; // after a push that ended in a stall, before the next one the same way
+const PUSHES = 3; // each way in that time when the end of a motion cut them short
 const KEEP_PUSH = 1 / 3; // of the push stays when the wheel moves: some of it was needed
 const SPEED_ZERO_US = 200_000;
 const COASTING_US = 300_000;
@@ -49,8 +50,10 @@ export class Wheel {
   private full_us = 0; // since when it has all the power it may get without a count, 0 when it has not
   private readonly push_max: number; // that power, percent
   private counted = false; // forward, since start()
-  private pushing = false; // since push_us of this direction
-  private readonly push_us: { [direction: number]: number } = { 1: 0, [-1]: 0 }; // when it was last pushed, 0 when it has counted since
+  private pushing = false; // since push_us
+  private push_us = 0;
+  /** By direction, forgotten when it counts. `since_us`: the first push, or the one that ended in a stall; `left`: how many more may start in the 5 s from then. */
+  private pushes: { [direction: number]: { since_us: number; left: number } } = {};
 
   constructor(
     readonly name: string,
@@ -88,6 +91,10 @@ export class Wheel {
     this.duty = duty;
     // slow decay: one input high, the other low for `duty` of the period, so speed follows duty and 0 is a brake
     const [in1, in2] = out === "brake" ? [1, 1] : out === "drive" ? [1, 1 - duty / 100] : [0, 0];
+    if (out !== "drive") {
+      this.pushing = false;
+      this.full_us = 0;
+    }
     if (this.direction < 0 !== (this.c.invert ?? false)) this.hal.drive(this.index, in2, in1);
     else this.hal.drive(this.index, in1, in2);
   }
@@ -132,7 +139,7 @@ export class Wheel {
         this.integral = Math.min(this.integral + this.push * KEEP_PUSH, INTEGRAL_MAX);
         this.push = this.asked = 0;
         this.overdue_us = this.full_us = 0;
-        this.push_us[1] = this.push_us[-1] = 0;
+        this.pushes = {};
         this.counted = true;
         this.pushing = false;
       }
@@ -162,12 +169,15 @@ export class Wheel {
     }
     const feedforward = Math.max(this.min_duty, (speed / this.rated) * 100);
     const overdue = this.overdue_us !== 0 && now > this.overdue_us;
-    // without a count no more than the limit, and that only once in a while: else no more than the speed takes
-    const last = this.push_us[this.direction]!;
-    const may = this.pushing || last === 0 || now - last >= PUSH_EVERY_US;
+    // without a count no more than the limit, and that only now and then: else no more than the speed takes
+    let tried: { since_us: number; left: number } | undefined = this.pushes[this.direction];
+    if (tried && now - tried.since_us >= PUSH_EVERY_US) tried = undefined;
+    const may = this.pushing || !tried || tried.left > 0;
     if (overdue && may && !this.pushing) {
+      this.pushes[this.direction] = tried ??= { since_us: now, left: PUSHES };
+      tried.left--;
       this.pushing = true;
-      this.push_us[this.direction] = now;
+      this.push_us = now;
     }
     let limit = 100;
     if (!this.counted || overdue) limit = may ? this.push_max : Math.min(feedforward, this.push_max);
@@ -175,7 +185,7 @@ export class Wheel {
     // what it was asked to do since its last count, not its speed at this instant: that one changes all the time
     this.asked += speed * dt;
     if (this.overdue_us === 0 && this.asked >= OVERDUE_COUNTS * this.resolution) this.overdue_us = now + OVERDUE_US;
-    const since = this.pushing ? this.push_us[this.direction]! : this.overdue_us;
+    const since = this.pushing ? this.push_us : this.overdue_us;
     const ramp = overdue ? Math.min((now - since) / PUSH_US, 1) : 0;
     this.push = (limit - power) * ramp;
     if (ramp < 1) this.full_us = 0;
@@ -186,8 +196,10 @@ export class Wheel {
   blocked(now: number): boolean {
     return this.full_us !== 0 && now - this.full_us > PUSHED_US && now - this.best_us > STALL_MIN_US;
   }
-  stalledNow(): void {
+  stalledNow(now: number): void {
     this.stalled = true;
     this.asked = 0;
+    // all the power it may get did not turn it: the push failed. One that a motion's end cut short says nothing
+    if (this.pushing && this.full_us !== 0) this.pushes[this.direction] = { since_us: now, left: 0 };
   }
 }
