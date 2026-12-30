@@ -146,12 +146,12 @@ for (const unit of units) {
           !rel.endsWith(".test.ts")
         )
           problems.push(`${rel}:${i + 1}: apps/twin-view reads packages/lego-parts only in src/lego.ts (${spec})`);
-        else if (FAMILY_PACKAGES.includes(to) && !knowsFamilies(rel))
-          problems.push(`${rel}:${i + 1}: only an adapter in apps/local/src/drivers imports ${name} (${spec})`);
         else if (unit.startsWith("firmware/"))
           problems.push(`${rel}:${i + 1}: ${unit} must not import ${to} (${spec})`);
         else if (kind === "firmware" && !isTest(rel))
           problems.push(`${rel}:${i + 1}: only a test reads the firmware (${spec})`);
+        else if (FAMILY_PACKAGES.includes(to) && !knowsFamilies(rel))
+          problems.push(`${rel}:${i + 1}: only an adapter in apps/local/src/drivers imports ${name} (${spec})`);
         else if (unit.startsWith("packages/") && kind === "apps")
           problems.push(`${rel}:${i + 1}: ${unit} must not import an app (${spec})`);
         else if (FORBIDDEN[unit]?.includes(to))
