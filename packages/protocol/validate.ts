@@ -444,6 +444,7 @@ export function validatePageManifest(devices: unknown, path = "devices"): Valida
               "null_when_absent",
               "approx",
               "noise",
+              "resolution",
               "pushed",
               "description",
             ],
@@ -481,6 +482,8 @@ export function validatePageManifest(devices: unknown, path = "devices"): Valida
         for (const k of ["max_rate_hz", "noise"] as const)
           if (k in c && (!isNum(c[k]) || (c[k] as number) < 0))
             out.push({ path: `${cp}.${k}`, message: "a finite number of at least 0" });
+        if ("resolution" in c && !(isNum(c.resolution) && c.resolution > 0))
+          out.push({ path: `${cp}.resolution`, message: "a finite number above 0" });
         if ("null_when_absent" in c && typeof c.null_when_absent !== "boolean")
           out.push({ path: `${cp}.null_when_absent`, message: "must be true or false" });
       });

@@ -363,6 +363,15 @@ describe("validatePageManifest", () => {
     p.channels[0].pushed = true;
     expect(refused([p])[0]!.path).toBe("devices.camera.channels[0].pushed");
   });
+  test("a channel's resolution is a number above 0", () => {
+    const d = camera();
+    d.channels[1].resolution = 2;
+    expect(refused([d])).toEqual([]);
+    for (const bad of [0, -1, "1", Infinity]) {
+      d.channels[1].resolution = bad;
+      expect(refused([d])[0]!.path).toBe("devices.camera.channels[1].resolution");
+    }
+  });
   test("refuses bad names: device, channel, command, kind, role", () => {
     for (const bad of ["Camera", "9cam", "cam.era", "x".repeat(33), ""]) {
       const d = camera();
