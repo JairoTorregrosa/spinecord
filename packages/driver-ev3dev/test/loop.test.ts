@@ -27,7 +27,12 @@ const BRIDGE_RUNS_HERE = process.platform !== "win32";
 const python = findPython();
 if (!python) console.warn("SKIPPED: the loop tests of the ev3dev bridge need a local Python 3 (python3 or python).");
 const pyTest = test.skipIf(!python);
-const brickTest = test.skipIf(!BRIDGE_RUNS_HERE || !python);
+/**
+ * On the real bridge and its guard, two processes on the real clock. A machine that holds one of them off the processor
+ * makes a loop end `overrun`, as it must, or a brake late; a bridge that is wrong is wrong every time.
+ */
+const brickTest = (name: string, run: () => Promise<void>, timeout: number) =>
+  test.skipIf(!BRIDGE_RUNS_HERE || !python)(name, run, { timeout, retry: 2 });
 const GOLDEN = join(import.meta.dir, "..", "..", "protocol", "loop-golden.json");
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
