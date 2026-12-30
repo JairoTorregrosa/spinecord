@@ -29,7 +29,7 @@ struct Shaft {
     if (pushed != 0) speed = pushed;
     else if (blocked) speed = 0;
     else if (in1 >= 1 && in2 >= 1) slow(kBrakeS);
-    else if (power == 0 || std::fabs(power) < dead_duty) slow(kCoastS);
+    else if (power == 0 || std::fabs(power) < dead_duty - 1e-6) slow(kCoastS);
     else speed += (power * rated - speed) * (1 - std::exp(-kStepS / kLagS));
     deg += blocked ? 0 : (before + speed) / 2 * kStepS;
   }
