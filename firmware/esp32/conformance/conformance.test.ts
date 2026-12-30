@@ -61,10 +61,10 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         ...reads.map((expect): Step => ({ expect: expect as Fields })),
       ],
     });
-  const runPair = (deg: number, speed_pct: number) => ({
+  const runPair = (deg: number, speed_pct: number, right = deg) => ({
     device: "pair",
     command: "run_pair",
-    args: { left_deg: deg, right_deg: deg, speed_pct },
+    args: { left_deg: deg, right_deg: right, speed_pct },
   });
   const { heading: _, ...blind } = car as Fields;
   const fast = structuredClone(car) as { bounds: Fields; hardware: { motors: { left: Fields } } };
@@ -409,6 +409,90 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
       ],
     }));
 
+  test("nor is a wheel given up that stood still by command while the other one stalled", () =>
+    run({
+      name: "pivot",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { dead_duty_pct: 35, block: "right" } },
+        // held, and stopped while it has all the power of a push
+        { send: { op: "command", id: 2, device: "right", command: "run_time", args: { ms: 1000, speed_pct: 10 } } },
+        { advance_ms: 600 },
+        { send: { op: "stop", id: 3 } },
+        { advance_ms: 100 },
+        { expect: { id: 2, result: { measured: { degrees: 0 } } } },
+        { expect: { id: 3 } },
+        { world: { block: "left" } },
+        {
+          send: {
+            op: "command",
+            id: 4,
+            device: "pair",
+            command: "run_pair",
+            args: { left_deg: 360, right_deg: 0, speed_pct: 20 },
+          },
+        },
+        ...beats(2),
+        { expect: { id: 4, result: { reason: "stalled" } } },
+        {
+          send: { op: "command", id: 5, device: "right", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } },
+        },
+        ...beats(2),
+        { expect: { id: 5, result: { reason: "completed" } } },
+      ],
+    }));
+
+  test("nor one whose push had just begun when the other one stalled", () =>
+    run({
+      name: "uneven pair",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { dead_duty_pct: 55, block: "left" } },
+        { send: { op: "command", id: 2, ...runPair(360, 20, 120) } },
+        ...beats(2),
+        { expect: { id: 2, result: { reason: "stalled", measured: { left_deg: 0, right_deg: 0 } } } },
+        {
+          send: { op: "command", id: 3, device: "right", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } },
+        },
+        ...beats(3),
+        { expect: { id: 3, result: { reason: "completed" } } },
+      ],
+    }));
+
+  test("a motion that ends in the middle of a push costs the next one nothing", async () => {
+    const moved = { reason: "completed", measured: { degrees: { min: 180, max: 216 } } };
+    // min_duty_pct is its default, 15
+    for (const dead_duty_pct of [18, 25, 45])
+      for (let ms = 300; ms <= 1200; ms += 60)
+        await run({
+          name: `turns with ${dead_duty_pct} %, ${ms} ms before`,
+          config: car,
+          steps: [
+            ...hello,
+            { expect: { id: 1, ok: true } },
+            { world: { dead_duty_pct } },
+            { send: { op: "command", id: 2, device: "left", command: "run_time", args: { ms, speed_pct: 10 } } },
+            ...beats(3),
+            { expect: { id: 2, result: { reason: "completed" } } },
+            {
+              send: {
+                op: "command",
+                id: 3,
+                device: "left",
+                command: "run_degrees",
+                args: { degrees: 180, speed_pct: 10 },
+              },
+            },
+            ...beats(7),
+            { expect: { id: 3, result: moved } },
+          ],
+        });
+  });
+
   test("a robot held once drives back at once, and forward again within 5 s, whatever its motors need to start", async () => {
     // min_duty_pct is its default, 15
     for (const dead_duty_pct of [18, 25, 35, 45])
@@ -437,7 +521,7 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
             ...go(4, -360, blocked, 1),
             // the jam is gone, and nothing says so: the wheel is pushed again 5 s after the last time
             { world: { block: null } },
-            ...beats(8),
+            ...beats(10),
             ...go(5, -360, moved(-1), 4),
           ],
         });

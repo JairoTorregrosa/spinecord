@@ -668,7 +668,7 @@ export class Board {
 
   private settle(m: Motion, reason: Reason, brake: boolean): void {
     for (const w of m.wheels) {
-      if (reason === "stalled") w.stalledNow();
+      if (reason === "stalled") w.stalledNow(this.now);
       if (brake) w.brake();
       else w.coast();
     }

@@ -17,7 +17,8 @@ constexpr uint64_t kOverdueUs = 100000;      // and this much later
 constexpr float kPushMin = 60;               // percent: the limit, unless the config allows or asks for more
 constexpr float kPushUs = 200000;            // from the power it had to the limit
 constexpr uint64_t kPushedUs = 150000;       // at the limit, before the wheel counts as stalled
-constexpr uint64_t kPushEveryUs = 5000000;   // one push each way in this time, until the wheel counts
+constexpr uint64_t kPushEveryUs = 5000000;   // after a push that ended in a stall, before the next one the same way
+constexpr int kPushes = 3;                   // each way in that time when the end of a motion cut them short
 constexpr float kKeepPush = 1 / 3.0f;        // of the push stays when the wheel moves: some of it was needed
 constexpr uint64_t kSpeedZeroUs = 200000;
 constexpr uint64_t kCoastingUs = 300000;
@@ -39,6 +40,7 @@ void Wheel::set(Out out, float duty) {
   float in1 = 0, in2 = 0;
   if (out == Out::Brake) in1 = in2 = 1;
   if (out == Out::Drive) in1 = 1, in2 = 1 - duty / 100;
+  if (out != Out::Drive) pushing_ = false, full_us_ = 0;
   if ((dir_ < 0) != config->invert) std::swap(in1, in2);
   hal_->drive(index_, in1, in2);
 }
@@ -78,7 +80,7 @@ void Wheel::sense(uint64_t now) {
       integral_ = std::min(integral_ + push_ * kKeepPush, kIntegralMax);
       push_ = asked_ = 0;
       overdue_us_ = full_us_ = 0;
-      push_us_[0] = push_us_[1] = 0;
+      pushes_[0] = pushes_[1] = Pushes{};
       counted_ = true, pushing_ = false;
     }
   }
@@ -103,20 +105,31 @@ void Wheel::run(float speed, uint64_t now) {
   }
   const float feedforward = std::max(config->min_duty_pct, speed / config->rated_deg_s * 100);
   const bool overdue = overdue_us_ != 0 && now > overdue_us_;
-  // without a count no more than the limit, and that only once in a while: else no more than the speed takes
-  uint64_t& last = push_us_[dir_ > 0];
-  const bool may = pushing_ || last == 0 || now - last >= kPushEveryUs;
-  if (overdue && may && !pushing_) pushing_ = true, last = now;
+  // without a count no more than the limit, and that only now and then: else no more than the speed takes
+  Pushes& tried = pushes_[dir_ > 0];
+  const bool fresh = tried.since_us == 0 || now - tried.since_us >= kPushEveryUs;
+  const bool may = pushing_ || fresh || tried.left > 0;
+  if (overdue && may && !pushing_) {
+    if (fresh) tried = {now, kPushes};
+    tried.left--;
+    pushing_ = true, push_us_ = now;
+  }
   const float limit = counted_ && !overdue ? 100 : may ? push_max_ : std::min(feedforward, push_max_);
   const float power = std::clamp(feedforward + integral_, 0.0f, limit);
   // What the wheel was asked to do since its last count, not its speed at this instant: that one changes all the time.
   asked_ += speed * dt;
   if (overdue_us_ == 0 && asked_ >= kOverdueCounts * config->resolution()) overdue_us_ = now + kOverdueUs;
-  const float ramp = overdue ? std::min(static_cast<float>(now - (pushing_ ? last : overdue_us_)) / kPushUs, 1.0f) : 0;
+  const float ramp = overdue ? std::min(static_cast<float>(now - (pushing_ ? push_us_ : overdue_us_)) / kPushUs, 1.0f) : 0;
   push_ = (limit - power) * ramp;
   if (ramp < 1) full_us_ = 0;
   else if (full_us_ == 0) full_us_ = now;
   set(Out::Drive, power + push_);
+}
+
+void Wheel::stalledNow(uint64_t now) {
+  stalled = true, asked_ = 0;
+  // all the power it may get did not turn it: the push failed. One that a motion's end cut short says nothing
+  if (pushing_ && full_us_ != 0) pushes_[dir_ > 0] = {now, 0};
 }
 
 bool Wheel::blocked(uint64_t now) const {

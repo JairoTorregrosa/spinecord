@@ -704,7 +704,7 @@ void Core::pairCommand(int conn, int64_t id, Json::Ref command, Json::Ref args) 
 void Core::settle(Motion& m, Reason reason, bool brake, uint64_t now) {
   for (int i = 0; i < m.n; i++) {
     Wheel& w = wheel_[m.wheel[i]];
-    if (reason == Reason::Stalled) w.stalledNow();
+    if (reason == Reason::Stalled) w.stalledNow(now);
     if (brake) w.brake();
     else w.coast();
   }
