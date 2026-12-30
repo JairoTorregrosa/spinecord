@@ -1,0 +1,242 @@
+{
+  "name": "reversing",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 2,
+        "device": "pair",
+        "command": "run_pair",
+        "args": {
+          "left_deg": -540,
+          "right_deg": -540,
+          "speed_pct": 60,
+          "brake": false
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 150
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "left_deg": {
+              "near": -540,
+              "tol": 18
+            },
+            "right_deg": {
+              "near": -540,
+              "tol": 18
+            }
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 3,
+        "device": "pair",
+        "command": "run_pair",
+        "args": {
+          "left_deg": 540,
+          "right_deg": 540,
+          "speed_pct": 60
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "left_deg": {
+              "near": 540,
+              "tol": 18
+            },
+            "right_deg": {
+              "near": 540,
+              "tol": 18
+            }
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 4,
+        "device": "front"
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "distance_cm",
+              "value": {
+                "near": 107,
+                "tol": 4
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 5,
+        "device": "pair"
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "left_deg",
+              "value": {
+                "near": -126,
+                "tol": 45
+              }
+            },
+            {
+              "channel": "right_deg",
+              "value": {
+                "near": -126,
+                "tol": 45
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    }
+  ]
+}

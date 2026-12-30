@@ -64,6 +64,16 @@ test("the runtime importing a driver fails, by path and by workspace name", () =
   expect(byName.text).toContain(`packages/runtime must not import driver-ev3 (${DRIVER_NAME})`);
 });
 
+test("firmware imports no other unit, and its C++ is read for use-specific terms", () => {
+  const spec = ["..", "..", "packages", "runtime", "runtime"].join("/");
+  const imports = check({ ...TREE, "firmware/board/run.ts": `import { runtime } ${FROM} "${spec}";\n` });
+  expect(imports.code).toBe(1);
+  expect(imports.text).toContain(`firmware/board/run.ts:1: firmware/board must not import packages/runtime (${spec})`);
+  const term = check({ ...TREE, "firmware/board/core.cpp": `// ${USE_TERM}\n` });
+  expect(term.code).toBe(1);
+  expect(term.text).toContain("firmware/board/core.cpp:1: use-specific term");
+});
+
 test("the bridge page may import the EV3 driver; apps/local may import the bridge page", () => {
   const r = check({
     ...TREE,

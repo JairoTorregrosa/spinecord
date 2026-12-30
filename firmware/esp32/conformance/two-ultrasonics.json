@@ -1,0 +1,204 @@
+{
+  "name": "two-ultrasonics",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        },
+        "rear": {
+          "type": "hc-sr04",
+          "trig": 19,
+          "echo": 18
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "world": {
+        "wall_cm": 60
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 2,
+        "device": "front"
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "distance_cm",
+              "value": {
+                "near": 60,
+                "tol": 1
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 3,
+        "device": "rear"
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "distance_cm",
+              "value": {
+                "near": 60,
+                "tol": 1
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "world": {
+        "wall_cm": 90
+      }
+    },
+    {
+      "advance_ms": 300
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 4,
+        "device": "front"
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "distance_cm",
+              "value": {
+                "near": 90,
+                "tol": 1
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 5,
+        "device": "rear"
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "distance_cm",
+              "value": {
+                "near": 90,
+                "tol": 1
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,266 @@
+{
+  "name": "opening-serial",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "expect_nothing": true
+    },
+    {
+      "send": {
+        "op": "hi"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi",
+        "proto": 1,
+        "fw": "0.1.0",
+        "name": "esp32",
+        "auth": false,
+        "nonce": {
+          "missing": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 1,
+        "device": "left"
+      }
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read_many",
+        "id": 2,
+        "reads": [
+          {
+            "device": "left"
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 3,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 90,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "stop",
+        "id": 4
+      }
+    },
+    {
+      "advance_ms": 100
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": true,
+        "result": {
+          "motors_stopped": true
+        }
+      }
+    },
+    {
+      "advance_ms": 6000
+    },
+    {
+      "expect_nothing": true
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 5,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "name": "esp32",
+          "proto": 1,
+          "fw": "0.1.0",
+          "watchdog_ms": 1000,
+          "max_op_ms": 3000,
+          "devices": [
+            {
+              "name": "left",
+              "kind": "motor",
+              "resolution_deg": 18,
+              "signed": false
+            },
+            {
+              "name": "right",
+              "kind": "motor",
+              "resolution_deg": 18,
+              "signed": false
+            },
+            {
+              "name": "pair",
+              "kind": "motor_pair",
+              "resolution_deg": 18,
+              "signed": false,
+              "rotate": true
+            },
+            {
+              "name": "front",
+              "kind": "ultrasonic",
+              "error": {
+                "missing": true
+              }
+            },
+            {
+              "name": "gyro",
+              "kind": "gyro",
+              "error": {
+                "missing": true
+              }
+            }
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "hi"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi",
+        "auth": false
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 6,
+        "device": "left"
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "position_deg",
+              "value": 0
+            },
+            {
+              "channel": "speed_deg_s",
+              "value": 0
+            },
+            {
+              "channel": "stalled",
+              "value": false
+            },
+            {
+              "channel": "power_pct",
+              "value": 0
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    }
+  ]
+}

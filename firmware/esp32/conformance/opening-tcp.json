@@ -1,0 +1,173 @@
+{
+  "name": "opening-tcp",
+  "transport": "tcp",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "expect": {
+        "ev": "hi",
+        "proto": 1,
+        "fw": "0.1.0",
+        "name": "car",
+        "nonce": {
+          "any": true
+        },
+        "auth": true
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config",
+        "mac": "$mac"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "name": "car",
+          "proto": 1,
+          "fw": "0.1.0",
+          "watchdog_ms": 1000,
+          "max_op_ms": 3000,
+          "devices": [
+            {
+              "name": "left",
+              "kind": "motor",
+              "resolution_deg": 18,
+              "signed": false
+            },
+            {
+              "name": "right",
+              "kind": "motor",
+              "resolution_deg": 18,
+              "signed": false
+            },
+            {
+              "name": "pair",
+              "kind": "motor_pair",
+              "resolution_deg": 18,
+              "signed": false,
+              "rotate": true
+            },
+            {
+              "name": "front",
+              "kind": "ultrasonic",
+              "error": {
+                "missing": true
+              }
+            },
+            {
+              "name": "gyro",
+              "kind": "gyro",
+              "error": {
+                "missing": true
+              }
+            }
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 2,
+        "device": "pair"
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "left_deg",
+              "value": 0
+            },
+            {
+              "channel": "right_deg",
+              "value": 0
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hi",
+        "id": 3
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": false,
+        "code": "unsupported",
+        "message": {
+          "any": true
+        }
+      }
+    }
+  ]
+}

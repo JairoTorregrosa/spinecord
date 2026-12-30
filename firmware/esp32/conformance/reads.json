@@ -1,0 +1,419 @@
+{
+  "name": "reads",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "world": {
+        "wall_cm": 40
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 2,
+        "device": "front"
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "distance_cm",
+              "value": {
+                "near": 40,
+                "tol": 1
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 3,
+        "device": "gyro"
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "angle_deg",
+              "value": {
+                "near": 0,
+                "tol": 0.5
+              }
+            },
+            {
+              "channel": "rate_deg_s",
+              "value": {
+                "near": 0,
+                "tol": 0.5
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 4,
+        "device": "left",
+        "channels": ["power_pct", "position_deg"]
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "power_pct",
+              "value": 0
+            },
+            {
+              "channel": "position_deg",
+              "value": 0
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 5,
+        "device": "rear"
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": false,
+        "code": "unknown_device",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 6
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": false,
+        "code": "unknown_device",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 7,
+        "device": "left",
+        "channels": ["left_deg"]
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 8,
+        "device": "left",
+        "channels": "position_deg"
+      }
+    },
+    {
+      "expect": {
+        "id": 8,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read_many",
+        "id": 9,
+        "reads": [
+          {
+            "device": "pair"
+          },
+          {
+            "device": "rear"
+          },
+          {
+            "device": "front",
+            "channels": ["volts"]
+          },
+          {
+            "device": "front"
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "id": 9,
+        "ok": true,
+        "result": {
+          "results": [
+            {
+              "ok": true,
+              "result": {
+                "readings": [
+                  {
+                    "channel": "left_deg",
+                    "value": 0
+                  },
+                  {
+                    "channel": "right_deg",
+                    "value": 0
+                  }
+                ],
+                "t_ms": {
+                  "any": true
+                }
+              }
+            },
+            {
+              "ok": false,
+              "code": "unknown_device",
+              "message": {
+                "any": true
+              }
+            },
+            {
+              "ok": false,
+              "code": "invalid_argument",
+              "message": {
+                "any": true
+              }
+            },
+            {
+              "ok": true,
+              "result": {
+                "readings": [
+                  {
+                    "channel": "distance_cm",
+                    "value": {
+                      "near": 40,
+                      "tol": 1
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read_many",
+        "id": 10,
+        "reads": []
+      }
+    },
+    {
+      "expect": {
+        "id": 10,
+        "ok": true,
+        "result": {
+          "results": []
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read_many",
+        "id": 11,
+        "reads": [
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          },
+          {
+            "device": "left"
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "id": 11,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read_many",
+        "id": 12
+      }
+    },
+    {
+      "expect": {
+        "id": 12,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "any": true
+        }
+      }
+    }
+  ]
+}
