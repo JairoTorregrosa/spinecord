@@ -33,6 +33,8 @@ export interface SimEsp32Options {
   robot: Pick<Esp32RobotFile, "hardware" | "pair" | "profile">;
   /** What the drivetrain physically is, where the profile believes something else. */
   drive?: Pick<PhysicalDrive, "wheel_diameter_cm" | "axle_track_cm" | "turn_scrub">;
+  /** What the board was provisioned with. Default: one made here, so that a twin never asks anybody for a token. */
+  token?: string;
   now(): number;
   sleep(ms: number): Promise<void>;
 }
@@ -83,7 +85,7 @@ interface Socket {
 }
 
 export class SimEsp32 implements WorldHost {
-  /** What this board was provisioned with: made here, so that a twin never asks anybody for a token. */
+  /** What a client answers the board's nonce with. */
   readonly token: BoardToken;
   private readonly robot: Robot;
   private readonly board: Board;
@@ -96,8 +98,8 @@ export class SimEsp32 implements WorldHost {
   constructor(private readonly o: SimEsp32Options) {
     checkTwinnable(o.robot.hardware, o.world.cfg);
     this.body = this.bodyIn(o.world);
-    const token = randomBytes(24).toString("hex");
-    this.token = new BoardToken(token, "the twin's own token");
+    const token = o.token ?? randomBytes(24).toString("hex");
+    this.token = new BoardToken(token, "the emulated board");
     const nature = (m: MotorHardware): MotorNature => ({
       ...GEAR_MOTOR,
       rated_deg_s: m.rated_deg_s,
@@ -137,6 +139,11 @@ export class SimEsp32 implements WorldHost {
     this.robot.halt();
     this.board.replaced();
   }
+  /** The gyro stops answering (a loose wire), or answers again. */
+  silenceGyro(on: boolean): void {
+    this.tick();
+    this.robot.gyro = on ? "silent" : "ok";
+  }
   private bodyIn(world: World): WorldBody {
     const d = this.o.robot.profile.drivetrain,
       real = this.o.drive ?? {};
@@ -160,11 +167,11 @@ export class SimEsp32 implements WorldHost {
       this.board.tick();
     }
   }
-  /** Keeps the board's time going while somebody is connected: its watchdog and its answers wait for no caller. */
+  /** Keeps the board's time going while somebody is connected or a wheel turns: a brake and a watchdog wait for no caller. */
   private async pump(): Promise<void> {
     if (this.pumping) return;
     this.pumping = true;
-    while (this.sockets.some(Boolean)) {
+    while (this.sockets.some(Boolean) || this.robot.rolling) {
       const nap = this.o.sleep(this.board.busy ? FAST_MS : IDLE_MS);
       await Promise.race([nap, new Promise<void>((resolve) => (this.wake = resolve))]);
       this.tick();

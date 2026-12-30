@@ -128,6 +128,9 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
     return { state: "on", ip: "192.0.2.10" }; // of the documentation's network: no board is there
   }
 
+  get rolling(): boolean {
+    return this.shafts.some((s) => s.speed !== 0);
+  }
   /** Every wheel stands still at once. */
   halt(): void {
     for (const s of this.shafts) s.speed = 0;

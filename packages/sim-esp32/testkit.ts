@@ -1,4 +1,5 @@
 // Shared by the tests: the car of the firmware's README on a table without noise, in emulated time.
+import { createServer, type Socket } from "node:net";
 import { Esp32Provider } from "../driver-esp32/src/provider";
 import { parseEsp32File, type Esp32RobotFile } from "../driver-esp32/src/robot-file";
 import { config, EXAMPLES } from "../sim-world/testkit";
@@ -101,4 +102,42 @@ export function onSim(o: { file?: Esp32RobotFile; world?: World } = {}) {
     return { link, provider };
   };
   return { clock, file, sim, connect, ...connect() };
+}
+
+/** The emulated board on a real TCP port of this computer. `chop`: its lines arrive in pieces of so many bytes. */
+export async function serveBoard(sim: SimEsp32, o: { port?: number; chop?: number } = {}) {
+  const sockets = new Set<Socket>();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.setNoDelay(true);
+    const link = sim.link();
+    link.onLine((line) => {
+      const bytes = Buffer.from(`${line}\n`);
+      const size = o.chop ?? bytes.length;
+      for (let i = 0; i < bytes.length; i += size) socket.write(bytes.subarray(i, i + size));
+    });
+    link.onClose(() => socket.end());
+    let rest = "";
+    socket.on("data", (d) => {
+      const lines = (rest + d.toString()).split("\n");
+      rest = lines.pop()!;
+      for (const line of lines) if (!socket.writableEnded) link.send(line);
+    });
+    socket.on("error", () => {});
+    socket.on("close", () => {
+      sockets.delete(socket);
+      void link.close();
+    });
+    void link.open();
+  });
+  await new Promise<void>((resolve) => server.listen(o.port ?? 0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  return {
+    address: { host: "127.0.0.1", port },
+    /** The network goes away: every connection is cut and nobody listens. */
+    async cut(): Promise<void> {
+      for (const s of sockets) s.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
 }

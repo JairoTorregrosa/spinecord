@@ -110,7 +110,11 @@ async function rig(): Promise<ProviderRig> {
     sleep: board.sleep,
     max_speed_pct: LIMIT,
     slack_ms: 420, // a brake waits up to 150 ms for the encoders, a turn 400 ms for the gyro
-    plant: { block: (on) => board.world({ block: on ? "both" : null }), closeLink: () => board.close() },
+    plant: {
+      block: (on) => board.world({ block: on ? "both" : null }),
+      closeLink: () => board.close(),
+      silenceHeading: () => board.world({ gyro: "silent" }),
+    },
     close: () => board.end(),
   };
 }

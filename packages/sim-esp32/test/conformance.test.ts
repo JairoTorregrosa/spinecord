@@ -18,6 +18,7 @@ async function rig(): Promise<ProviderRig> {
         const box = { x: x + sim.world.cfg.body.front_cm + 0.01, y: y - 20, w: 10, h: 40 };
         sim.world.setObstacles(on ? [box] : []);
       },
+      silenceHeading: () => sim.silenceGyro(true),
       closeLink: async () => {
         link.open = () => Promise.reject(new Error("no connection"));
         await link.close();
