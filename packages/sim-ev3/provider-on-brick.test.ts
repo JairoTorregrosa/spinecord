@@ -153,7 +153,9 @@ describe("Ev3Provider on SimBrick", () => {
     expect(go.reason).toBe("completed");
     expect(Math.abs(world.pose.x - 43 - 50)).toBeLessThan(1);
     expect(Math.abs(world.pose.x - 43 - brick.tacho("B") / perCm)).toBeLessThan(0.05); // what the encoders say
-    expect(((performance.now() - t0) * SPEEDUP) / 1000).toBeGreaterThan(50 / ((0.6 * LARGE_DEG_S) / perCm));
+    // never faster than the speed asked, over what it drove: pairMove may leave TOLERANCE_DEG (0.8 cm) of the 50
+    const drove = world.pose.x - 43;
+    expect(((performance.now() - t0) * SPEEDUP) / 1000).toBeGreaterThan(drove / ((0.6 * LARGE_DEG_S) / perCm));
     const arc = Math.round((((Math.PI / 2) * 13.5) / 2) * perCm);
     const [b0, c0] = [brick.tacho("B"), brick.tacho("C")];
     const turn = await pairMove(ev3, -arc, arc, 40);
