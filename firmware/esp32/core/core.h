@@ -10,6 +10,7 @@
 namespace sc {
 
 constexpr int kProto = 1;
+constexpr int kMaxStops = 4;
 constexpr const char* kFirmware = "0.1.0";
 
 /** Time from `then` to `now`; 0 when an interrupt stamped `then` after `now` was read. */
@@ -141,7 +142,6 @@ class Core {
     uint64_t accepted_us, drive_us, settle_us, calm_us;
   };
   struct StopWait {
-    bool used = false;
     int conn;
     int64_t id;
     uint64_t since_us;
@@ -166,6 +166,9 @@ class Core {
   void flush(int conn);
   void sayHi(int conn);
   void sayReady();
+
+  /** Takes the stop at `i` out of the ones that wait, and answers it. */
+  void answerStop(int i, bool quiet);
 
   // connections and the board's state
   void endSession(bool close, const char* lastEvent);
@@ -207,7 +210,8 @@ class Core {
   Wheel wheel_[kMaxMotors];
   Gyro gyro_[kMaxSensors];
   Motion motion_[kMaxMotors];
-  StopWait stop_[4];
+  StopWait stop_[kMaxStops];  // the first stops_ wait for their answer, oldest first
+  int stops_ = 0;
   struct Sonar {
     bool have = false;
     Echo last{};
