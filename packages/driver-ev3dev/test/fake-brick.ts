@@ -221,16 +221,28 @@ export class FakeBrick {
    * writes its line at offset 0 and leaves any longer old text behind it in a plain file.
    */
   motorLine(i: number, attr: string): string {
-    return readFileSync(join(this.motorDir(i), attr), "utf8")
+    return this.settled(join(this.motorDir(i), attr))
       .split("\n")[0]!
       .trim();
+  }
+  /**
+   * What a file holds. The bridge and its guard open an attribute, which empties it here, and then write it; on a
+   * brick no reader ever sees that moment, so an empty file is read again for a while.
+   */
+  private settled(file: string): string {
+    let text = readFileSync(file, "utf8");
+    for (let i = 0; text === "" && i < 20; i++) {
+      Bun.sleepSync(1);
+      text = readFileSync(file, "utf8");
+    }
+    return text;
   }
 
   motorDir(i: number): string {
     return join(this.root, "sys", "class", "tacho-motor", `motor${i}`);
   }
   motor(i: number, attr: string): string {
-    return readFileSync(join(this.motorDir(i), attr), "utf8").trim();
+    return this.settled(join(this.motorDir(i), attr)).trim();
   }
   setMotor(i: number, attr: string, value: string | number): void {
     this.put(join(this.motorDir(i), attr), `${value}\n`);

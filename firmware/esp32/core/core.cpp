@@ -112,14 +112,10 @@ void Core::endSession(bool close, const char* lastEvent) {
     if (m.phase != Phase::Settling) m.reason = Reason::Preempted;
     finish(m, now);
   }
-  for (StopWait& s : stop_) {
-    // a stop from the cable, which stays, gets its answer when the wheels are still
-    if (!s.used || s.conn != conn || conn == kSerial) continue;
-    s.used = false;
-    ok(s.id);
-    out_.open('{').key("motors_stopped").boolean(allQuiet(now, kStopQuietUs)).close('}').close('}');
-    flush(s.conn);
-  }
+  // a stop from the cable, which stays, gets its answer when the wheels are still
+  for (int i = 0; i < stops_ && conn != kSerial;)
+    if (stop_[i].conn == conn) answerStop(i, allQuiet(now, kStopQuietUs));
+    else i++;
   if (lastEvent) event(conn, lastEvent);
   active_ = -1;
   board_ = Board::Idle;
@@ -278,7 +274,16 @@ void Core::hello(int conn, Json::Ref root, bool hasId, int64_t id) {
   if (conn == active_ && board_ != Board::Ready && board_ != Board::Idle)
     return fail(conn, true, id, "busy", "the hello before this one is not answered yet");
 
-  endSession(active_ != conn, nullptr);
+  const Json::Ref polite = json_.get(root, "polite");
+  if (polite != Json::none && !json_.isBool(polite))
+    return fail(conn, true, id, "invalid_argument", "polite: expected true or false");
+  const bool another = active_ >= 0 && active_ != conn;
+  if (another && json_.is(polite, Json::Type::True)) {
+    fail(conn, true, id, "busy", "another client drives this robot");
+    return drop(conn);
+  }
+
+  endSession(another, another ? "taken_over" : nullptr);
   if (conn_[conn].link == Link::Free) return;  // it stopped reading while its commands were answered
   conn_[conn].since_us = now;
   char error[160];
@@ -301,7 +306,7 @@ void Core::advanceBoard(uint64_t now) {
   if (board_ == Board::Releasing && hal_->end()) {
     config_ = next_;
     hal_->begin(config_);
-    for (int i = 0; i < config_.motors; i++) wheel_[i].begin(&config_.motor[i], i, hal_, now), wheel_[i].coast();
+    for (int i = 0; i < config_.motors; i++) wheel_[i].begin(&config_.motor[i], config_.max_speed_pct, i, hal_, now), wheel_[i].coast();
     for (int i = 0; i < kMaxSensors; i++) gyro_[i].begin(), sonar_[i] = {}, button_[i] = {};
     pinging_ = -1;
     attached_ = true;
@@ -620,8 +625,7 @@ void Core::motorCommand(int conn, int64_t id, int motor, Json::Ref command, Json
     return;
   }
   if (busy(motor)) return fail(conn, true, id, "busy", "another command is using this motor");
-  for (const StopWait& s : stop_)
-    if (s.used) return fail(conn, true, id, "busy", "a stop is not answered yet");
+  if (stops_ > 0) return fail(conn, true, id, "busy", "a stop is not answered yet");
 
   Wheel& w = wheel_[motor];
   if (brake || reset) {
@@ -665,8 +669,7 @@ void Core::pairCommand(int conn, int64_t id, Json::Ref command, Json::Ref args) 
   }
   const int wheels[2] = {config_.left, config_.right};
   if (busy(wheels[0]) || busy(wheels[1])) return fail(conn, true, id, "busy", "another command is using a motor of the pair");
-  for (const StopWait& s : stop_)
-    if (s.used) return fail(conn, true, id, "busy", "a stop is not answered yet");
+  if (stops_ > 0) return fail(conn, true, id, "busy", "a stop is not answered yet");
   if (brake) {
     wheel_[wheels[0]].brake();
     wheel_[wheels[1]].brake();
@@ -701,9 +704,9 @@ void Core::pairCommand(int conn, int64_t id, Json::Ref command, Json::Ref args) 
 void Core::settle(Motion& m, Reason reason, bool brake, uint64_t now) {
   for (int i = 0; i < m.n; i++) {
     Wheel& w = wheel_[m.wheel[i]];
+    if (reason == Reason::Stalled) w.stalledNow(now);
     if (brake) w.brake();
     else w.coast();
-    if (reason == Reason::Stalled) w.stalledNow();
   }
   m.reason = reason;
   m.phase = Phase::Settling;
@@ -723,8 +726,7 @@ void Core::advance(Motion& m, uint64_t now) {
   if (m.phase != Phase::Settling) return;
   const uint64_t age = now - m.settle_us;
   bool over;
-  bool stopping = false;  // a stop wants the wheels still, not the heading
-  for (const StopWait& s : stop_) stopping = stopping || s.used;
+  const bool stopping = stops_ > 0;  // a stop wants the wheels still, not the heading
   if (m.kind == Kind::Rotate && !stopping) {
     const Gyro& g = gyro_[config_.heading];
     if (m.reason != Reason::SensorLost && g.silent(now)) m.reason = Reason::SensorLost;
@@ -858,15 +860,22 @@ void Core::finish(Motion& m, uint64_t now) {
 
 void Core::stop(int conn, int64_t id) {
   const uint64_t now = now_;
-  StopWait* wait = nullptr;
-  for (StopWait& s : stop_)
-    if (!s.used) wait = &s;
   if (attached_)
     for (int i = 0; i < config_.motors; i++) wheel_[i].brake();
   for (Motion& m : motion_)
     if (m.phase == Phase::Reversing || m.phase == Phase::Driving) settle(m, Reason::Preempted, true, now);
-  if (!wait) return fail(conn, true, id, "busy", "too many stops are waiting for their answer; the motors are braked");
-  *wait = {true, conn, id, now};
+  if (stops_ == kMaxStops)
+    return fail(conn, true, id, "busy", "too many stops are waiting for their answer; the motors are braked");
+  stop_[stops_++] = {conn, id, now};
+}
+
+void Core::answerStop(int i, bool quiet) {
+  const StopWait s = stop_[i];
+  std::copy(stop_ + i + 1, stop_ + stops_, stop_ + i);
+  stops_--;
+  ok(s.id);
+  out_.open('{').key("motors_stopped").boolean(quiet).close('}').close('}');
+  flush(s.conn);
 }
 
 // ---- provisioning ------------------------------------------------------------------------------------------------
@@ -955,14 +964,11 @@ void Core::tick() {
     if (m.phase != Phase::Free) advance(m, now);
   bool moving = false;  // the commands a stop ended are answered before it
   for (const Motion& m : motion_) moving = moving || m.phase != Phase::Free;
-  for (StopWait& s : stop_) {
-    if (!s.used || moving) continue;
+  // the oldest first: when its time is not up, neither is another's
+  while (stops_ > 0 && !moving) {
     const bool quiet = allQuiet(now, kStopQuietUs);
-    if (!quiet && now - s.since_us < kStopMaxUs) continue;
-    s.used = false;
-    ok(s.id);
-    out_.open('{').key("motors_stopped").boolean(quiet).close('}').close('}');
-    flush(s.conn);
+    if (!quiet && now - stop_[0].since_us < kStopMaxUs) break;
+    answerStop(0, quiet);
   }
   advanceBoard(now);
   if (active_ >= 0 && board_ == Board::Ready && now - heard_us_ >= kWatchdogUs) endSession(true, "watchdog");

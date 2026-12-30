@@ -2,281 +2,81 @@
   "name": "stop-from-the-cable",
   "transport": "tcp",
   "config": {
-    "bounds": {
-      "max_speed_pct": 60,
-      "max_op_ms": 3000
-    },
+    "bounds": { "max_speed_pct": 60, "max_op_ms": 3000 },
     "hardware": {
       "motors": {
-        "left": {
-          "in1": 25,
-          "in2": 26,
-          "encoder": {
-            "pin": 34,
-            "counts_per_rev": 20
-          },
-          "rated_deg_s": 1200
-        },
-        "right": {
-          "in1": 27,
-          "in2": 33,
-          "encoder": {
-            "pin": 35,
-            "counts_per_rev": 20
-          },
-          "rated_deg_s": 1200
-        }
+        "left": { "in1": 25, "in2": 26, "encoder": { "pin": 34, "counts_per_rev": 20 }, "rated_deg_s": 1200 },
+        "right": { "in1": 27, "in2": 33, "encoder": { "pin": 35, "counts_per_rev": 20 }, "rated_deg_s": 1200 }
       },
       "sensors": {
-        "front": {
-          "type": "hc-sr04",
-          "trig": 23,
-          "echo": 32
-        },
-        "gyro": {
-          "type": "mpu6050",
-          "sda": 21,
-          "scl": 22
-        }
+        "front": { "type": "hc-sr04", "trig": 23, "echo": 32 },
+        "gyro": { "type": "mpu6050", "sda": 21, "scl": 22 }
       }
     },
-    "pair": {
-      "left": "left",
-      "right": "right"
-    },
+    "pair": { "left": "left", "right": "right" },
     "heading": "gyro"
   },
   "steps": [
-    {
-      "expect": {
-        "ev": "hi"
-      }
-    },
-    {
-      "send": {
-        "op": "hello",
-        "id": 1,
-        "config": "$config",
-        "mac": "$mac"
-      }
-    },
-    {
-      "advance_ms": 800
-    },
-    {
-      "expect": {
-        "id": 1,
-        "ok": true,
-        "result": {
-          "proto": 1
-        }
-      }
-    },
-    {
-      "send": {
-        "op": "hb"
-      }
-    },
+    { "expect": { "ev": "hi" } },
+    { "send": { "op": "hello", "id": 1, "config": "$config", "mac": "$mac" } },
+    { "advance_ms": 800 },
+    { "expect": { "id": 1, "ok": true, "result": { "proto": 1 } } },
+    { "send": { "op": "hb" } },
     {
       "send": {
         "op": "command",
         "id": 2,
         "device": "pair",
         "command": "rotate",
-        "args": {
-          "angle_deg": 360,
-          "speed_pct": 30
-        }
+        "args": { "angle_deg": 360, "speed_pct": 30 }
       }
     },
-    {
-      "advance_ms": 400
-    },
-    {
-      "send": {
-        "op": "hb"
-      }
-    },
-    {
-      "world": {
-        "client": "serial"
-      }
-    },
-    {
-      "send": {
-        "op": "stop",
-        "id": 3
-      }
-    },
-    {
-      "world": {
-        "turn_by_hand_deg": 30
-      }
-    },
-    {
-      "advance_ms": 800
-    },
-    {
-      "expect": {
-        "id": 2,
-        "ok": true,
-        "client": "a",
-        "result": {
-          "reason": "preempted"
-        }
-      }
-    },
-    {
-      "expect": {
-        "id": 3,
-        "ok": true,
-        "client": "serial",
-        "result": {
-          "motors_stopped": true
-        }
-      }
-    },
-    {
-      "world": {
-        "client": "a"
-      }
-    },
-    {
-      "send": {
-        "op": "hb"
-      }
-    },
+    { "advance_ms": 400 },
+    { "send": { "op": "hb" } },
+    { "world": { "client": "serial" } },
+    { "send": { "op": "stop", "id": 3 } },
+    { "world": { "turn_by_hand_deg": 30 } },
+    { "advance_ms": 800 },
+    { "expect": { "id": 2, "ok": true, "client": "a", "result": { "reason": "preempted" } } },
+    { "expect": { "id": 3, "ok": true, "client": "serial", "result": { "motors_stopped": true } } },
+    { "world": { "client": "a" } },
+    { "send": { "op": "hb" } },
     {
       "send": {
         "op": "command",
         "id": 4,
         "device": "pair",
         "command": "run_pair",
-        "args": {
-          "left_deg": 2000,
-          "right_deg": 2000,
-          "speed_pct": 60
-        }
+        "args": { "left_deg": 2000, "right_deg": 2000, "speed_pct": 60 }
       }
     },
-    {
-      "advance_ms": 600
-    },
-    {
-      "world": {
-        "client": "serial"
-      }
-    },
-    {
-      "send": {
-        "op": "stop",
-        "id": 5
-      }
-    },
-    {
-      "world": {
-        "hang_up": "a"
-      }
-    },
-    {
-      "advance_ms": 800
-    },
-    {
-      "expect": {
-        "id": 5,
-        "ok": true,
-        "client": "serial",
-        "result": {
-          "motors_stopped": true
-        }
-      }
-    },
-    {
-      "send": {
-        "op": "hello",
-        "id": 6,
-        "config": "$config"
-      }
-    },
-    {
-      "advance_ms": 800
-    },
-    {
-      "expect": {
-        "id": 6,
-        "ok": true
-      }
-    },
+    { "advance_ms": 600 },
+    { "world": { "client": "serial" } },
+    { "send": { "op": "stop", "id": 5 } },
+    { "world": { "hang_up": "a" } },
+    { "advance_ms": 800 },
+    { "expect": { "id": 5, "ok": true, "client": "serial", "result": { "motors_stopped": true } } },
+    { "send": { "op": "hello", "id": 6, "config": "$config" } },
+    { "advance_ms": 800 },
+    { "expect": { "id": 6, "ok": true } },
     {
       "send": {
         "op": "command",
         "id": 7,
         "device": "pair",
         "command": "run_pair",
-        "args": {
-          "left_deg": 2000,
-          "right_deg": 2000,
-          "speed_pct": 60
-        }
+        "args": { "left_deg": 2000, "right_deg": 2000, "speed_pct": 60 }
       }
     },
-    {
-      "advance_ms": 600
-    },
-    {
-      "send": {
-        "op": "stop",
-        "id": 8
-      }
-    },
-    {
-      "world": {
-        "client": "b"
-      }
-    },
-    {
-      "expect": {
-        "ev": "hi",
-        "client": "b"
-      }
-    },
-    {
-      "send": {
-        "op": "hello",
-        "id": 9,
-        "mac": "$mac",
-        "config": "$config"
-      }
-    },
-    {
-      "expect": {
-        "id": 7,
-        "ok": true,
-        "client": "serial",
-        "result": {
-          "reason": "preempted"
-        }
-      }
-    },
-    {
-      "advance_ms": 900
-    },
-    {
-      "expect": {
-        "id": 8,
-        "ok": true,
-        "client": "serial",
-        "result": {
-          "motors_stopped": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "id": 9,
-        "ok": true,
-        "client": "b"
-      }
-    }
+    { "advance_ms": 600 },
+    { "send": { "op": "stop", "id": 8 } },
+    { "world": { "client": "b" } },
+    { "expect": { "ev": "hi", "client": "b" } },
+    { "send": { "op": "hello", "id": 9, "mac": "$mac", "config": "$config" } },
+    { "expect": { "id": 7, "ok": true, "client": "serial", "result": { "reason": "preempted" } } },
+    { "expect": { "ev": "taken_over", "client": "serial" } },
+    { "advance_ms": 900 },
+    { "expect": { "id": 8, "ok": true, "client": "serial", "result": { "motors_stopped": true } } },
+    { "expect": { "id": 9, "ok": true, "client": "b" } }
   ]
 }

@@ -2,8 +2,8 @@
 
 Generic tooling that lets a model (Claude) operate physical robots and their simulated twins through MCP. Two products, one process (`apps/local`):
 
-- **The MCP server**: one fixed set of generic tools through which a model senses and acts on a robot, with the reflexes next to the hardware. First hardware: LEGO EV3 on stock firmware over WebHID; also ev3dev over SSH, and devices that browser pages lend.
-- **The 3D simulator**: the twin, a byte-level EV3 emulator (`sim-ev3`) in a world with physics and terrain (`sim-world`), drawn in a 3D page a person watches and touches (`apps/twin-view`). The twin runs the real driver, so the tools and the code path are the same as on a real robot.
+- **The MCP server**: one fixed set of generic tools through which a model senses and acts on a robot, with the reflexes next to the hardware. First hardware: LEGO EV3 on stock firmware over WebHID; also ev3dev over SSH, robots built on an ESP32 over Wi-Fi (`firmware/esp32`), and devices that browser pages lend.
+- **The 3D simulator**: the twin, a byte-level EV3 emulator (`sim-ev3`) or an emulated ESP32 board (`sim-esp32`) in a world with physics and terrain (`sim-world`), drawn in a 3D page a person watches and touches (`apps/twin-view`). The twin runs the real driver, so the tools and the code path are the same as on a real robot.
 
 `ARCHITECTURE.md` says which package belongs to which.
 

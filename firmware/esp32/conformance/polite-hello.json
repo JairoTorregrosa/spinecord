@@ -1,0 +1,109 @@
+{
+  "name": "polite-hello",
+  "transport": "tcp",
+  "config": {
+    "bounds": { "max_speed_pct": 60, "max_op_ms": 3000 },
+    "hardware": {
+      "motors": {
+        "left": { "in1": 25, "in2": 26, "encoder": { "pin": 34, "counts_per_rev": 20 }, "rated_deg_s": 1200 },
+        "right": { "in1": 27, "in2": 33, "encoder": { "pin": 35, "counts_per_rev": 20 }, "rated_deg_s": 1200 }
+      },
+      "sensors": {
+        "front": { "type": "hc-sr04", "trig": 23, "echo": 32 },
+        "gyro": { "type": "mpu6050", "sda": 21, "scl": 22 }
+      }
+    },
+    "pair": { "left": "left", "right": "right" },
+    "heading": "gyro"
+  },
+  "steps": [
+    { "expect": { "ev": "hi" } },
+    { "send": { "op": "hello", "id": 1, "mac": "$mac", "config": "$config", "polite": true } },
+    { "advance_ms": 800 },
+    { "expect": { "id": 1, "ok": true } },
+    {
+      "send": {
+        "op": "command",
+        "id": 2,
+        "device": "pair",
+        "command": "run_pair",
+        "args": { "left_deg": 2000, "right_deg": 2000, "speed_pct": 40 }
+      }
+    },
+    { "advance_ms": 400 },
+    { "world": { "client": "b" } },
+    { "expect": { "ev": "hi", "client": "b" } },
+    { "send": { "op": "hello", "id": 3, "mac": "$mac", "config": "$config", "polite": true } },
+    { "expect": { "id": 3, "ok": false, "code": "busy", "message": { "contains": "another client" }, "client": "b" } },
+    { "expect": { "ev": "closed", "client": "b" } },
+    { "world": { "client": "b" } },
+    { "expect": { "ev": "hi", "client": "b" } },
+    {
+      "send": {
+        "op": "hello",
+        "id": 4,
+        "mac": "0000000000000000000000000000000000000000000000000000000000000000",
+        "config": "$config",
+        "polite": true
+      }
+    },
+    { "expect": { "id": 4, "ok": false, "code": "unauthorized", "client": "b" } },
+    { "expect": { "ev": "closed", "client": "b" } },
+    { "advance_ms": 200 },
+    { "world": { "client": "a" } },
+    { "send": { "op": "hb" } },
+    { "expect_nothing": true },
+    { "send": { "op": "hello", "id": 5, "mac": "$mac", "config": "$config", "polite": true } },
+    { "expect": { "id": 2, "client": "a", "result": { "reason": "preempted" } } },
+    { "advance_ms": 900 },
+    { "expect": { "id": 5, "ok": true, "client": "a" } },
+    {
+      "send": {
+        "op": "command",
+        "id": 6,
+        "device": "pair",
+        "command": "run_pair",
+        "args": { "left_deg": 2000, "right_deg": 2000, "speed_pct": 40 }
+      }
+    },
+    { "advance_ms": 300 },
+    { "world": { "client": "c" } },
+    { "expect": { "ev": "hi", "client": "c" } },
+    { "send": { "op": "hello", "id": 7, "mac": "$mac", "config": "$config", "polite": false } },
+    { "expect": { "id": 6, "client": "a", "result": { "reason": "preempted" } } },
+    { "expect": { "ev": "taken_over", "client": "a" } },
+    { "expect": { "ev": "closed", "client": "a" } },
+    { "advance_ms": 900 },
+    { "expect": { "id": 7, "ok": true, "client": "c" } },
+    { "advance_ms": 400 },
+    { "world": { "client": "d" } },
+    { "expect": { "ev": "hi", "client": "d" } },
+    { "send": { "op": "hello", "id": 8, "mac": "$mac", "config": "$config", "polite": true } },
+    { "expect": { "id": 8, "ok": false, "code": "busy", "message": { "contains": "another client" }, "client": "d" } },
+    { "expect": { "ev": "closed", "client": "d" } },
+    { "advance_ms": 350 },
+    { "expect": { "ev": "watchdog", "client": "c" } },
+    { "expect": { "ev": "closed", "client": "c" } },
+    { "world": { "client": "d" } },
+    { "expect": { "ev": "hi", "client": "d" } },
+    { "send": { "op": "hello", "id": 9, "mac": "$mac", "config": "$config", "polite": true } },
+    { "advance_ms": 900 },
+    { "expect": { "id": 9, "ok": true, "client": "d" } },
+    { "world": { "client": "serial" } },
+    { "send": { "op": "hello", "id": 10, "config": "$config", "polite": true } },
+    { "expect": { "id": 10, "ok": false, "code": "busy", "client": "serial" } },
+    { "send": { "op": "hello", "id": 11, "config": "$config", "polite": "yes" } },
+    { "expect": { "id": 11, "ok": false, "code": "invalid_argument", "client": "serial" } },
+    { "send": { "op": "hello", "id": 12, "config": "$config" } },
+    { "expect": { "ev": "taken_over", "client": "d" } },
+    { "expect": { "ev": "closed", "client": "d" } },
+    { "advance_ms": 900 },
+    { "expect": { "id": 12, "ok": true, "client": "serial" } },
+    { "world": { "client": "e" } },
+    { "expect": { "ev": "hi", "client": "e" } },
+    { "send": { "op": "hello", "id": 13, "mac": "$mac", "config": "$config" } },
+    { "expect": { "ev": "taken_over", "client": "serial" } },
+    { "advance_ms": 900 },
+    { "expect": { "id": 13, "ok": true, "client": "e" } }
+  ]
+}

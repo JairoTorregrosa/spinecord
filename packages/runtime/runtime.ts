@@ -16,6 +16,7 @@ import type {
   Limits,
   ProgramNode,
   Provider,
+  ProviderLoop,
   Reading,
   RobotActivity,
   RobotProfile,
@@ -134,6 +135,8 @@ export interface ProgramStep {
   clamped?: true;
   /** Why the step's call sent nothing: its target is under the drivetrain's smallest move. */
   note?: string;
+  /** What the step's call found wrong with its move: a wheel that is blocked, a sensor that turns the other way. */
+  problem?: string;
   ms: number;
 }
 export interface ProgramResult {
@@ -184,6 +187,16 @@ const MAX_STEPS = 500;
 const round1 = (x: number) => Math.round(x * 10) / 10;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const WHEELS = ["left_deg", "right_deg", "position_deg"]; // the channels that read an encoder (CONTRACT §2.3)
+/** Why a move that ran out of time may not be only too long: the angles it was asked and measured nothing of. */
+function countedNothing(asked: Record<string, Value>, measured: Record<string, Value>): string | undefined {
+  const still = Object.keys(asked).filter((k) => typeof asked[k] === "number" && asked[k] !== 0 && measured[k] === 0);
+  if (!still.length) return undefined;
+  const what = still.map((k) => `${k} counted nothing of the ${round1(Math.abs(asked[k] as number))} asked`);
+  return `${what.join(" and ")} before the time ended: a wheel is blocked, its motor does not start or its encoder does not count.`;
+}
+/** The problem of a motion the device itself ended as stalled: what the runtime saw, and what the device would check. */
+const withCheck = (problem: string | undefined, check: string | undefined): string | undefined =>
+  [problem, check].filter(Boolean).join(" ") || undefined;
 /** The coarsest `resolution` the named channels of a device declare; 0 when none declares one. */
 const resolutionOf = (d: DeviceSpec, names: string[]): number =>
   Math.max(0, ...d.channels.filter((c) => names.includes(c.name)).map((c) => c.resolution ?? 0));
@@ -210,6 +223,9 @@ function clampFields(
 export function createRuntime(opts: RuntimeOptions): LocalRuntime {
   return new RuntimeImpl(opts);
 }
+
+/** The loop of a provider whose devices are signals only (a page's hub): it drives nothing. */
+const inputsOnlyLoop = (l: ProviderLoop): boolean => l.runs_on === "host" && l.inputs === "pushed";
 
 class RuntimeImpl implements LocalRuntime {
   private readonly prof: RobotProfile;
@@ -760,11 +776,12 @@ class RuntimeImpl implements LocalRuntime {
     measured(): Record<string, Value>;
     /** The error to throw when an operation, or the reading after it, failed. */
     broken(error: unknown, ops: number): Promise<unknown>;
-  }): Promise<{ reason: StopReason; clamped: boolean; ops: number; readings?: Reading[] }> {
+  }): Promise<{ reason: StopReason; clamped: boolean; ops: number; readings?: Reading[]; check?: string }> {
     const { pair, signal } = o;
     let flying: AbortController | undefined;
     let ops = 0;
     let clamped = false;
+    let check: string | undefined;
     const mon = o.until && this.monitor(o.until, () => flying?.abort(), signal);
     // The watch's verdict; what it could not read ends the move with what was measured.
     const met = async (poll: () => Promise<boolean> | boolean | undefined): Promise<boolean> => {
@@ -826,10 +843,11 @@ class RuntimeImpl implements LocalRuntime {
         else if (spent) reason = "timeout";
         else if (res.reason === "preempted") reason = "preempted";
         else reason = await o.judge(res, ran, ops);
+        if (reason === "stalled") check = res.check;
         if (!reason && (await met(() => mon?.fresh()))) reason = "condition_met";
       }
       const readings = reason === "condition_met" ? mon?.readings() : undefined;
-      return { reason, clamped, ops, ...(readings ? { readings } : {}) };
+      return { reason, clamped, ops, check, ...(readings ? { readings } : {}) };
     } finally {
       mon?.stop();
     }
@@ -839,10 +857,11 @@ class RuntimeImpl implements LocalRuntime {
     report: { requested: Record<string, Value>; applied: Record<string, Value> },
     measured: Record<string, Value>,
     clamps: Clamp[],
-    run: { reason: StopReason; clamped: boolean; ops: number; readings?: Reading[] },
-    problem: string | undefined,
+    run: { reason: StopReason; clamped: boolean; ops: number; readings?: Reading[]; check?: string },
+    saw: string | undefined,
     t0: number,
   ): RuntimeResult {
+    const problem = withCheck(saw, run.check);
     return {
       data: {
         ...report,
@@ -906,6 +925,7 @@ class RuntimeImpl implements LocalRuntime {
         return { angle_deg: (dir * Math.round(asked * 100)) / 100, speed_pct: o.speed };
       },
       judge: async (res, _ran, ops) => {
+        if (at.g.angle === undefined && res.reason !== "stalled") await look(); // one lost reading is no silent sensor
         const now = at.g.angle;
         if (now === undefined) {
           if (res.reason === "stalled") return "stalled";
@@ -980,7 +1000,10 @@ class RuntimeImpl implements LocalRuntime {
     const lags = (k: "l" | "r") =>
       `${name[k]} turned ${done(k) * count} of the ${Math.abs(target[k]) * count} degrees asked`;
     const verdict = (): StopReason => {
-      problem = this.unfinished(dt, start!, at!, { l: target.l * count, r: target.r * count }, () => count);
+      const deg = { l: target.l * count, r: target.r * count };
+      problem =
+        this.unfinished(dt, start!, at!, deg, count, () => count) ??
+        this.headingOff(dt, start!, at!, { l: o.left, r: o.right }, count);
       return problem ? "stalled" : "completed";
     };
     let asked = { l: 0, r: 0 }; // by the latest operation, signed
@@ -1042,6 +1065,8 @@ class RuntimeImpl implements LocalRuntime {
       broken: async (error) => error,
     });
     if (!at) await look(); // nothing was sent
+    if (run.reason === "timeout" && run.ops)
+      problem = countedNothing({ left_deg: target.l * count, right_deg: target.r * count }, measured());
     const result = this.wholeResult(o.report, measured(), o.clamps, run, problem, t0);
     if (o.note) result.data = { ...(result.data as object), note: o.note };
     return result;
@@ -1592,6 +1617,7 @@ class RuntimeImpl implements LocalRuntime {
         if (reversed(judged, step, chunks, args[leadKey])) break;
         if (res.reason === "stalled") {
           reason = "stalled";
+          problem = withCheck(problem, res.check);
           break;
         }
         if (met()) {
@@ -1659,12 +1685,13 @@ class RuntimeImpl implements LocalRuntime {
   }
 
   // CONTRACT §4, Every wheel: why a move whose leading wheel arrived is not done, if it is not. `slack` says how far a
-  // wheel sent some degrees may stay behind.
+  // wheel sent some degrees may stay behind, `count` how much one step of its encoder is.
   private unfinished(
     dt: Drivetrain,
     from: MoveReading,
     to: MoveReading,
     target: { l: number; r: number },
+    count: number,
     slack: (deg: number) => number,
   ): string | undefined {
     const name = { l: "left_deg", r: "right_deg" };
@@ -1677,16 +1704,14 @@ class RuntimeImpl implements LocalRuntime {
     const short = wheels.filter((w) => w.missing > w.slack);
     if (!short.length) return undefined;
     // A device that holds the heading leaves the wheels with different counts on purpose. The robot made the move
-    // when the two together went as far as asked and the heading changed as asked, within what the same slack on
-    // both wheels turns.
+    // when the two together went as far as asked and the heading changed as asked: within what the same slack on
+    // both wheels turns, and never farther off than a turn may end (or than what one count on each wheel turns).
     const sum = (f: (w: (typeof wheels)[number]) => number) => wheels.reduce((n, w) => n + f(w), 0);
-    const perDeg = dt.wheel_diameter_cm / (2 * dt.axle_track_cm); // heading per degree between the wheels
-    const want = dt.forward_sign * (target.r - target.l) * perDeg;
-    const turned = to.g.angle === undefined || from.g.angle === undefined ? undefined : to.g.angle - from.g.angle;
+    const { perDeg, want, turned, off } = this.headingOf(dt, from, to, target, count);
     if (
       turned !== undefined &&
       sum((w) => w.missing) <= sum((w) => w.slack) &&
-      Math.abs(turned - want) <= sum((w) => w.slack) * perDeg
+      Math.abs(turned - want) <= Math.min(off, sum((w) => w.slack) * perDeg)
     )
       return undefined;
     const lags = short.map((w) => `${name[w.k]} turned ${round1(w.done)} of the ${round1(w.asked)} degrees asked`);
@@ -1695,6 +1720,30 @@ class RuntimeImpl implements LocalRuntime {
         ? ""
         : `, and the heading changed by ${round1(turned)} degrees where ${round1(want)} was asked`;
     return `${lags.join(" and ")}${heading}: a wheel is blocked, slips or turns slower than the other.`;
+  }
+
+  // What wheel targets ask of the heading, what a declared heading channel says it did (undefined without a reading)
+  // and how far apart the two may be.
+  private headingOf(
+    dt: Drivetrain,
+    from: MoveReading,
+    to: MoveReading,
+    target: { l: number; r: number },
+    count: number,
+  ) {
+    const perDeg = dt.wheel_diameter_cm / (2 * dt.axle_track_cm); // heading per degree between the wheels
+    const want = dt.forward_sign * (target.r - target.l) * perDeg;
+    const turned = to.g.angle === undefined || from.g.angle === undefined ? undefined : to.g.angle - from.g.angle;
+    return { perDeg, want, turned, off: Math.max(TURN_OFF_DEG, 0.1 * Math.abs(want), 2 * count * perDeg) };
+  }
+
+  // CONTRACT §4, Every wheel: no wheel is short, and the declared heading says that the robot did not turn as asked.
+  private headingOff(...a: Parameters<RuntimeImpl["headingOf"]>): string | undefined {
+    const { want, turned, off } = this.headingOf(...a);
+    if (turned === undefined || Math.abs(turned - want) <= off) return undefined;
+    const [, from, to] = a;
+    const way = (k: "l" | "r") => round1(to.enc[k] - from.enc[k]);
+    return `the wheels arrived (left_deg ${way("l")}, right_deg ${way("r")}) and the heading changed by ${round1(turned)} degrees where ${round1(want)} was asked, more than ${round1(off)} off: a wheel slipped or went too far, the robot was pushed, or the profile's wheel_diameter_cm or axle_track_cm is not this robot's.`;
   }
 
   private async lookAt(pair: Entry, gyro: { entry: Entry; channel: string } | undefined): Promise<MoveReading> {
@@ -1852,19 +1901,24 @@ class RuntimeImpl implements LocalRuntime {
     const { enc, g: h1 } = after!;
     const measured = this.moveMeasured(dt, { enc: enc0!, g: h0 }, { enc, g: h1 }, declared);
     if (run.failure) throw this.endedMove(run.failure.error, measured, run.chunks);
+    const count = resolutionOf(pair.spec, WHEELS);
+    const move = [dt, { enc: enc0!, g: h0 }, { enc, g: h1 }, { l: L, r: R }, count] as const;
+    const arrived = run.reason === "completed" && !run.problem;
+    const short = arrived ? this.unfinished(...move, (deg) => Math.max(WHEEL_SHORT_DEG, 0.1 * deg)) : undefined;
     const problem =
       run.problem ??
-      (run.reason === "completed"
-        ? this.unfinished(dt, { enc: enc0!, g: h0 }, { enc, g: h1 }, { l: L, r: R }, (deg) =>
-            Math.max(WHEEL_SHORT_DEG, 0.1 * deg),
-          )
-        : undefined);
+      (arrived
+        ? // fine encoders say the wheels did what was asked: the heading alone does not take that back
+          (short ?? this.headingOff(...move))
+        : run.reason === "timeout" && run.chunks
+          ? countedNothing({ left_deg: L, right_deg: R }, measured)
+          : undefined);
     return {
       data: {
         requested,
         applied,
         measured,
-        ...clampFields(problem ? "stalled" : run.reason, clamps, run.clamped),
+        ...clampFields(short ? "stalled" : run.reason, clamps, run.clamped),
         ...(run.readings ? { readings: run.readings } : {}),
         ...(problem ? { problem } : {}),
         ...(note ? { note } : {}),
@@ -2002,17 +2056,21 @@ class RuntimeImpl implements LocalRuntime {
           signal,
         );
       const total: Record<string, Value> = {};
-      const done = (reason: StopReason, byDevice: boolean, ops: number): RuntimeResult => ({
-        data: {
-          requested,
-          applied,
-          measured: total,
-          ...clampFields(reason, clamps, byDevice),
-          ...(reason === "condition_met" && mon?.readings() ? { readings: mon.readings() } : {}),
-          ...(ops > 1 ? { chunks: ops } : {}),
-          ms: Math.round(this.clock.now() - t0),
-        },
-      });
+      const done = (reason: StopReason, byDevice: boolean, ops: number, check?: string): RuntimeResult => {
+        const problem = reason === "timeout" ? countedNothing(applied, total) : check;
+        return {
+          data: {
+            requested,
+            applied,
+            measured: total,
+            ...clampFields(reason, clamps, byDevice),
+            ...(reason === "condition_met" && mon?.readings() ? { readings: mon.readings() } : {}),
+            ...(problem ? { problem } : {}),
+            ...(ops > 1 ? { chunks: ops } : {}),
+            ms: Math.round(this.clock.now() - t0),
+          },
+        };
+      };
       // A watch that cannot evaluate the condition ends the command with its error and what was measured.
       const watched = async (poll: Promise<boolean> | undefined): Promise<boolean> => {
         try {
@@ -2063,7 +2121,7 @@ class RuntimeImpl implements LocalRuntime {
           if (signal.aborted) return done("preempted", anyClamp, ops);
           if (why && res.reason === "preempted") return done(why, anyClamp, ops);
           if (!(cmd.moves && res.reason === "timeout" && m.time_limited === true))
-            return done(res.reason, anyClamp, ops);
+            return done(res.reason, anyClamp, ops, res.check);
           if (this.clock.now() - t0 >= lim.max_command_ms) return done("timeout", anyClamp, ops);
           if (await watched(mon?.fresh())) return done("condition_met", anyClamp, ops);
           const rest = { ...args };
@@ -2116,8 +2174,8 @@ class RuntimeImpl implements LocalRuntime {
     // a provider of inputs only (a page's hub) drives nothing, so it never says where a loop runs
     const loops = this.local
       .map((p) => p.loop)
-      .filter((l) => l !== undefined && !(l.runs_on === "host" && l.inputs === "pushed"))
-      .map((l) => l!);
+      .filter((l) => l !== undefined)
+      .filter((l) => !inputsOnlyLoop(l));
     if (!loops.length) return null;
     const host = loops.filter((l) => l.runs_on === "host");
     if (host.length === loops.length)
@@ -2125,6 +2183,12 @@ class RuntimeImpl implements LocalRuntime {
     return { runs_on: loops[0]!.runs_on, max_rate_hz: loops[0]!.max_rate_hz };
   }
   planLoop(spec: unknown): PlannedLoop {
+    const noLoops = () =>
+      rerr(
+        "unsupported",
+        "this robot runs no loops: no change to the spec makes run_loop work on it. Nothing was sent. Give a move an until condition to react inside it, or send the steps as a run_program.",
+      );
+    if (!this.local.some((p) => p.loop)) throw noLoops();
     const issues = validateLoop(spec);
     if (issues.length) throw rerr("invalid_argument", issues.map((i) => `${i.path}: ${i.message}`).join("; "));
     const loop = spec as LoopSpec;
@@ -2196,7 +2260,7 @@ class RuntimeImpl implements LocalRuntime {
     });
     // the devices decide the executor: all on host providers → the runtime, at the slowest of their rates
     const names = Object.keys(loop.signals);
-    const inputsOnly = [...used].filter(([p]) => p.loop?.runs_on === "host" && p.loop.inputs === "pushed");
+    const inputsOnly = [...used].filter(([p]) => p.loop && inputsOnlyLoop(p.loop));
     for (const [p, u] of inputsOnly) {
       // a page moves nothing: its devices are signals, never outputs
       const o = u.outputs[0];
@@ -2226,11 +2290,14 @@ class RuntimeImpl implements LocalRuntime {
         ...u.outputs.map((i) => loop.outputs[i]!.device),
       ].join(", ");
     for (const [p, u] of used)
-      if (!p.loop)
+      if (!p.loop) {
+        const able = this.local.filter((q) => q.loop && !inputsOnlyLoop(q.loop)).map((q) => q.id);
+        if (!able.length) throw noLoops();
         throw rerr(
           "unsupported",
-          `provider ${p.id} runs no loops, and the loop names its devices (${named(u)}). describe_robot gives where a loop runs.`,
+          `provider ${p.id} runs no loops, and the loop names its devices (${named(u)}). On this robot only devices of ${able.join(", ")} take part in a loop. Nothing was sent.`,
         );
+      }
     // a loop on a device: every device it names is of that provider, which runs the whole loop by itself
     if (onDevice) {
       const [p] = onDevice;
@@ -2435,6 +2502,7 @@ class RuntimeImpl implements LocalRuntime {
         ...(isObj(data.measured) ? { measured: data.measured as Record<string, Value> } : {}),
         ...(data.clamped === true ? { clamped: true as const } : {}),
         ...(typeof data.note === "string" ? { note: data.note } : {}),
+        ...(typeof data.problem === "string" ? { problem: data.problem } : {}),
       };
       if (reason === "preempted") {
         record({ path, tool, ok: false, reason, ...did, ms: ms() });

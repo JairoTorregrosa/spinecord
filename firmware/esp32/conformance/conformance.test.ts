@@ -61,10 +61,10 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         ...reads.map((expect): Step => ({ expect: expect as Fields })),
       ],
     });
-  const runPair = (deg: number, speed_pct: number) => ({
+  const runPair = (deg: number, speed_pct: number, right = deg) => ({
     device: "pair",
     command: "run_pair",
-    args: { left_deg: deg, right_deg: deg, speed_pct },
+    args: { left_deg: deg, right_deg: right, speed_pct },
   });
   const { heading: _, ...blind } = car as Fields;
   const fast = structuredClone(car) as { bounds: Fields; hardware: { motors: { left: Fields } } };
@@ -187,6 +187,35 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
       [{ id: 2, result: { ms: { min: 1200, max: 1900 }, measured: { degrees: 360 } } }],
     ));
 
+  test("a released motor coasts, one that turns with any power too", async () => {
+    for (const dead_duty_pct of [15, 0])
+      await run({
+        name: `dead under ${dead_duty_pct} %`,
+        config: car,
+        steps: [
+          ...hello,
+          { expect: { id: 1, ok: true } },
+          { world: { dead_duty_pct } },
+          {
+            send: {
+              op: "command",
+              id: 2,
+              device: "left",
+              command: "run_time",
+              args: { ms: 900, speed_pct: 50, brake: false },
+            },
+          },
+          { advance_ms: 950 },
+          { expect: { id: 2, ok: true } },
+          { send: { op: "command", id: 3, device: "left", command: "reset_position" } },
+          { expect: { id: 3, ok: true } },
+          { advance_ms: 500 },
+          { send: { op: "read", id: 4, device: "left", channels: ["position_deg"] } },
+          { expect: { id: 4, result: { readings: [{ value: { min: 36, max: 90 } }] } } },
+        ],
+      });
+  });
+
   test("a contact shorter than 5 ms is not a press", async () => {
     const config = { ...blind, hardware: { motors: {}, sensors: { bumper: { type: "digital", pin: 4, pull: "up" } } } };
     const { pair: _, ...one } = config as Fields;
@@ -218,19 +247,285 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         car,
         [{ world: { dead_duty_pct: 35 } }],
         { device: "left", command: "run_degrees", args: { degrees: 360, speed_pct } },
-        2500,
+        3100,
         [
           {
             id: 2,
-            // near its speed: the power that broke it loose does not stay
+            // near its speed, 30 s at 1 %: the power that broke it loose does not stay
             result: {
               reason: "completed",
-              ms: { min: Math.max(500, 24000 / speed_pct), max: 2600 },
+              ms: { min: 24000 / speed_pct, max: 36000 / speed_pct },
               measured: { degrees: { near: 360, tol: 18 } },
             },
           },
         ],
       );
+  });
+
+  const withMotors = (max_speed_pct: number, min_duty_pct: number) => {
+    const config = structuredClone(car) as { bounds: Fields; hardware: { motors: { [name: string]: Fields } } };
+    config.bounds.max_speed_pct = max_speed_pct;
+    for (const m of Object.values(config.hardware.motors)) m.min_duty_pct = min_duty_pct;
+    return config as Json;
+  };
+  const read = (id: number, device: string, channel: string, value: Json): Step[] => [
+    { send: { op: "read", id, device, channels: [channel] } },
+    { expect: { id, result: { readings: [{ value }] } } },
+  ];
+
+  test("a wheel without a count gets 60 % of the power, or max_speed_pct or min_duty_pct when one is higher", async () => {
+    for (const [max_speed_pct, min_duty_pct, most] of [
+      [30, 15, 60],
+      [80, 15, 80],
+      [30, 75, 75],
+    ] as const)
+      await run({
+        name: `at most ${most} %`,
+        config: withMotors(max_speed_pct, min_duty_pct),
+        steps: [
+          ...hello,
+          { expect: { id: 1, ok: true } },
+          { world: { unplugged: "left" } },
+          { send: { op: "command", id: 2, device: "left", command: "run_time", args: { ms: 2000, speed_pct: 20 } } },
+          { advance_ms: 550 },
+          ...read(3, "left", "power_pct", { near: most, tol: 0.5 }),
+          { advance_ms: 100 },
+          { expect: { id: 2, result: { reason: "stalled" } } },
+        ],
+      });
+  });
+
+  test("the bound holds before the first count of a coarse encoder, and when the wire breaks in a run", async () => {
+    const coarse = structuredClone(withMotors(30, 15)) as { hardware: { motors: { left: { encoder: Fields } } } };
+    coarse.hardware.motors.left.encoder.counts_per_rev = 1;
+    const start: Step = {
+      send: { op: "command", id: 2, device: "left", command: "run_time", args: { ms: 3000, speed_pct: 30 } },
+    };
+    const watch = (n: number): Step[] =>
+      Array.from({ length: n }, (_, i): Step[] => [
+        { advance_ms: 50 },
+        { send: { op: "hb" } },
+        ...read(10 + i, "left", "power_pct", { min: 0, max: 60 }),
+      ]).flat();
+    const unplug: Step = { world: { unplugged: "left" } };
+    const end: Step[] = [{ advance_ms: 300 }, { expect: { id: 2, result: { reason: "stalled" } } }];
+    const before = [...hello, { expect: { id: 1, ok: true } } satisfies Step];
+    await run({
+      name: "coarse",
+      config: coarse as unknown as Json,
+      steps: [...before, unplug, start, ...watch(38), ...end],
+    });
+    await run({
+      name: "breaks",
+      config: withMotors(30, 15),
+      steps: [...before, start, { advance_ms: 400 }, unplug, ...watch(9), ...end],
+    });
+  });
+
+  test("a motor that needs 70 % of its power turns once min_duty_pct says so", async () => {
+    const command = { device: "left", command: "run_degrees", args: { degrees: 360, speed_pct: 20 } };
+    for (const [min_duty_pct, reason] of [
+      [15, "stalled"],
+      [75, "completed"],
+    ] as const)
+      await after(withMotors(30, min_duty_pct), [{ world: { dead_duty_pct: 70 } }], command, 1600, [
+        { id: 2, result: { reason } },
+      ]);
+  });
+
+  test("a robot whose encoder lost its wire turns less than 45 degrees, and again only 5 s later", () => {
+    const attempt = (id: number): Step[] => [
+      { send: { op: "command", id, ...runPair(720, 20) } },
+      ...beats(2),
+      { expect: { id, result: { reason: "stalled" } } },
+      ...beats(1),
+    ];
+    return run({
+      name: "right unplugged",
+      config: withMotors(30, 15),
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { unplugged: "right" } },
+        ...attempt(2),
+        ...read(3, "gyro", "angle_deg", { min: 10, max: 45 }),
+        ...[4, 5].flatMap(attempt), // 1.5 and 3 s after it
+        ...read(6, "gyro", "angle_deg", { min: 10, max: 45 }),
+        ...beats(2),
+        ...attempt(7), // 5.5 s
+        ...read(8, "gyro", "angle_deg", { min: 46, max: 90 }),
+      ],
+    });
+  });
+
+  test("the slower wheel of an arc is not pushed again either when both encoders lost their wire", () => {
+    const arc = { device: "pair", command: "run_pair", args: { left_deg: 480, right_deg: 720, speed_pct: 20 } };
+    return run({
+      name: "both unplugged",
+      config: withMotors(30, 15),
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { unplugged: "both" } },
+        { send: { op: "command", id: 2, ...arc } },
+        { advance_ms: 550 },
+        ...read(3, "left", "power_pct", { min: 30, max: 60 }),
+        { advance_ms: 150 },
+        { expect: { id: 2, result: { reason: "stalled" } } },
+        { send: { op: "hb" } },
+        { send: { op: "command", id: 4, ...arc } },
+        { advance_ms: 550 },
+        ...read(5, "left", "power_pct", { min: 10, max: 20 }),
+        { advance_ms: 150 },
+        { expect: { id: 4, result: { reason: "stalled" } } },
+      ],
+    });
+  });
+
+  test("a wheel that turned beside a stalled one is still pushed", () =>
+    run({
+      name: "heavy and free",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { dead_duty_pct: 35 } },
+        { world: { block: "left" } },
+        { send: { op: "command", id: 2, ...runPair(720, 20) } },
+        ...beats(2),
+        { expect: { id: 2, result: { reason: "stalled" } } },
+        { world: { block: null } },
+        {
+          send: { op: "command", id: 3, device: "right", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } },
+        },
+        ...beats(2),
+        { expect: { id: 3, result: { reason: "completed" } } },
+        // and the other one is not: it was, less than 5 s ago
+        {
+          send: { op: "command", id: 4, device: "left", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } },
+        },
+        ...beats(2),
+        { expect: { id: 4, result: { reason: "stalled", measured: { degrees: 0 } } } },
+      ],
+    }));
+
+  test("nor is a wheel given up that stood still by command while the other one stalled", () =>
+    run({
+      name: "pivot",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { dead_duty_pct: 35, block: "right" } },
+        // held, and stopped while it has all the power of a push
+        { send: { op: "command", id: 2, device: "right", command: "run_time", args: { ms: 1000, speed_pct: 10 } } },
+        { advance_ms: 600 },
+        { send: { op: "stop", id: 3 } },
+        { advance_ms: 100 },
+        { expect: { id: 2, result: { measured: { degrees: 0 } } } },
+        { expect: { id: 3 } },
+        { world: { block: "left" } },
+        {
+          send: {
+            op: "command",
+            id: 4,
+            device: "pair",
+            command: "run_pair",
+            args: { left_deg: 360, right_deg: 0, speed_pct: 20 },
+          },
+        },
+        ...beats(2),
+        { expect: { id: 4, result: { reason: "stalled" } } },
+        {
+          send: { op: "command", id: 5, device: "right", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } },
+        },
+        ...beats(2),
+        { expect: { id: 5, result: { reason: "completed" } } },
+      ],
+    }));
+
+  test("nor one whose push had just begun when the other one stalled", () =>
+    run({
+      name: "uneven pair",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { dead_duty_pct: 55, block: "left" } },
+        { send: { op: "command", id: 2, ...runPair(360, 20, 120) } },
+        ...beats(2),
+        { expect: { id: 2, result: { reason: "stalled", measured: { left_deg: 0, right_deg: 0 } } } },
+        {
+          send: { op: "command", id: 3, device: "right", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } },
+        },
+        ...beats(3),
+        { expect: { id: 3, result: { reason: "completed" } } },
+      ],
+    }));
+
+  test("a motion that ends in the middle of a push costs the next one nothing", async () => {
+    const moved = { reason: "completed", measured: { degrees: { min: 180, max: 216 } } };
+    // min_duty_pct is its default, 15
+    for (const dead_duty_pct of [18, 25, 45])
+      for (let ms = 300; ms <= 1200; ms += 60)
+        await run({
+          name: `turns with ${dead_duty_pct} %, ${ms} ms before`,
+          config: car,
+          steps: [
+            ...hello,
+            { expect: { id: 1, ok: true } },
+            { world: { dead_duty_pct } },
+            { send: { op: "command", id: 2, device: "left", command: "run_time", args: { ms, speed_pct: 10 } } },
+            ...beats(3),
+            { expect: { id: 2, result: { reason: "completed" } } },
+            {
+              send: {
+                op: "command",
+                id: 3,
+                device: "left",
+                command: "run_degrees",
+                args: { degrees: 180, speed_pct: 10 },
+              },
+            },
+            ...beats(7),
+            { expect: { id: 3, result: moved } },
+          ],
+        });
+  });
+
+  test("a robot held once drives back at once, and forward again within 5 s, whatever its motors need to start", async () => {
+    // min_duty_pct is its default, 15
+    for (const dead_duty_pct of [18, 25, 35, 45])
+      for (const speed_pct of [10, 15, 20, 30, 40]) {
+        const go = (id: number, deg: number, reads: Json, seconds: number): Step[] => [
+          { send: { op: "command", id, ...runPair(deg, speed_pct) } },
+          ...beats(2 * seconds),
+          { expect: { id, result: reads as Fields } },
+        ];
+        const moved = (sign: 1 | -1, reason?: string): Json => ({
+          ...(reason ? { reason } : {}), // the slowest reach their time bound first
+          measured: { left_deg: sign > 0 ? { min: 180, max: 360 } : { min: -360, max: -180 } },
+        });
+        const blocked = { reason: "stalled", measured: { left_deg: 0, right_deg: 0 } };
+        await run({
+          name: `turns with ${dead_duty_pct} %, asked ${speed_pct} %`,
+          config: withMotors(40, 15),
+          steps: [
+            ...hello,
+            { expect: { id: 1, ok: true } },
+            { world: { dead_duty_pct, block: "both" } },
+            ...go(2, 360, blocked, 1),
+            { world: { block: null } },
+            ...go(3, -360, moved(-1), 4),
+            { world: { block: "both" } },
+            ...go(4, -360, blocked, 1),
+            // the jam is gone, and nothing says so: the wheel is pushed again 5 s after the last time
+            { world: { block: null } },
+            ...beats(10),
+            ...go(5, -360, moved(-1), 4),
+          ],
+        });
+      }
   });
 
   test("a blocked wheel is off when PROTOCOL.md says, 40 ms of settling included", async () => {

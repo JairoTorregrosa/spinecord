@@ -17,6 +17,8 @@
     "packages/sim-world/**/*.ts",
     "packages/sim-ev3/**/*.ts",
     "packages/driver-ev3dev/**/*.ts",
+    "packages/driver-esp32/**/*.ts",
+    "packages/sim-esp32/**/*.ts",
     "packages/page-hub/**/*.ts",
     "packages/lego-parts/**/*.ts",
     "firmware/**/*.ts",

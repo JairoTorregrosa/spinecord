@@ -10,6 +10,7 @@
 namespace sc {
 
 constexpr int kProto = 1;
+constexpr int kMaxStops = 4;
 constexpr const char* kFirmware = "0.1.0";
 
 /** Time from `then` to `now`; 0 when an interrupt stamped `then` after `now` was read. */
@@ -20,7 +21,7 @@ class Wheel {
  public:
   enum class Out : uint8_t { Coast, Brake, Drive };
 
-  void begin(const MotorConfig* config, int index, Hal* hal, uint64_t now);
+  void begin(const MotorConfig* config, float max_speed_pct, int index, Hal* hal, uint64_t now);
   void sense(uint64_t now);
   void brake() { set(Out::Brake, 0); }
   void coast() { set(Out::Coast, 0); }
@@ -28,7 +29,7 @@ class Wheel {
   void start(int dir, uint64_t now);
   /** One control step at `speed` deg/s (above 0) toward the direction of start(). */
   void run(float speed, uint64_t now);
-  /** Driven with all the power for 150 ms, and no count forward for 300 ms. */
+  /** Pushed with all the power it may get for 150 ms, and no count forward for 300 ms. */
   bool blocked(uint64_t now) const;
   /** Time since the wheel last turned, as far as its encoder can tell: counted, driven, or left to coast. */
   uint64_t quietUs(uint64_t now) const { return since(last_us_ > turning_us_ ? last_us_ : turning_us_, now); }
@@ -44,7 +45,7 @@ class Wheel {
 
   const MotorConfig* config = nullptr;
   bool stalled = false;  // how the last command ended
-  void stalledNow() { stalled = true, asked_ = 0; }
+  void stalledNow(uint64_t now);
 
  private:
   void set(Out out, float duty);
@@ -62,7 +63,15 @@ class Wheel {
   float speed_ = 0, integral_ = 0, push_ = 0;  // percent, the last two
   double asked_ = 0;         // degrees it should have turned since its last count
   uint64_t overdue_us_ = 0;  // when that became too much, 0 before
-  uint64_t full_us_ = 0;     // since when all the power is on, 0 when it is not
+  uint64_t full_us_ = 0;     // since when it has all the power it may get without a count, 0 when it has not
+  float push_max_ = 0;       // that power, percent
+  bool counted_ = false;     // forward, since start()
+  bool pushing_ = false;     // since push_us_
+  uint64_t push_us_ = 0;
+  struct Pushes {
+    uint64_t since_us = 0;  // the first of them, or the one that ended in a stall
+    int left = 0;           // how many more may start in the 5 s from then
+  } pushes_[2];             // backward and forward, forgotten when it counts
 };
 
 class Gyro {
@@ -137,7 +146,6 @@ class Core {
     uint64_t accepted_us, drive_us, settle_us, calm_us;
   };
   struct StopWait {
-    bool used = false;
     int conn;
     int64_t id;
     uint64_t since_us;
@@ -162,6 +170,9 @@ class Core {
   void flush(int conn);
   void sayHi(int conn);
   void sayReady();
+
+  /** Takes the stop at `i` out of the ones that wait, and answers it. */
+  void answerStop(int i, bool quiet);
 
   // connections and the board's state
   void endSession(bool close, const char* lastEvent);
@@ -203,7 +214,8 @@ class Core {
   Wheel wheel_[kMaxMotors];
   Gyro gyro_[kMaxSensors];
   Motion motion_[kMaxMotors];
-  StopWait stop_[4];
+  StopWait stop_[kMaxStops];  // the first stops_ wait for their answer, oldest first
+  int stops_ = 0;
   struct Sonar {
     bool have = false;
     Echo last{};

@@ -513,9 +513,18 @@ function fromFile(file: string, drivers: Registry): LocalConfig {
   const robots = json.robots.map((r, i): RobotSource => {
     const f = `robots[${i}]`;
     if (!isObj(r)) throw new Error(`${where}: ${f} must be an object`);
+    const onlyFields = (of: string, ...own: readonly string[]) => {
+      const fields = ["source", "robot", "id", ...own];
+      const stray = Object.keys(r).find((k) => !fields.includes(k));
+      if (stray !== undefined)
+        throw new Error(
+          `${where}: ${f}.${stray} is not a field of a robot of ${of} (${fields.join(", ")}): remove it, or correct source`,
+        );
+    };
     const robotPath = at(r.robot, `${f}.robot`);
     if (r.id !== undefined && typeof r.id !== "string") throw new Error(`${where}: ${f}.id must be a string`);
     if (r.source === "pages") {
+      onlyFields('source "pages"');
       const json = readJson(`${where}: ${f}.robot`, robotPath);
       const profile = parsePagesRobot(json, `${where}: ${f}.robot ${robotPath}`);
       pages ??= { port: DEFAULT_PAGE_PORT };
@@ -533,11 +542,13 @@ function fromFile(file: string, drivers: Registry): LocalConfig {
       );
     const read = robotFile(drivers, `${where}: ${f}.robot`, robotPath);
     if (r.source === "twin") {
+      onlyFields('source "twin"', "world", "seed");
       const room = at(r.world, `${f}.world`);
       const seed = r.seed === undefined ? 1 : int(`${where}: ${f}.seed`, r.seed, 0, 0xffffffff);
       return twinSource(read, `${where}: ${f}.world`, room, seed, r.id);
     }
     const d = r.source === "robot" ? driverFor(drivers, read) : driverById(drivers, r.source);
+    onlyFields(`driver ${JSON.stringify(d.id)}`, ...d.fields);
     const c = {
       at: (name: string) => `${where}: ${f}.${name}`,
       path: (value: unknown, name: string) => at(value, `${f}.${name}`),
@@ -591,9 +602,20 @@ function withLanCertPair(argv: string[]): string[] {
   return [...argv.slice(0, i), `--lan-cert=${cert}`, `--lan-key=${key}`, ...argv.slice(i + 3)];
 }
 
+/** parseArgs, except that its message for a word that belongs to no flag quotes it, and the word may be a secret. */
+const readFlags: typeof parseArgs = (o) => {
+  try {
+    return parseArgs(o);
+  } catch (e) {
+    if ((e as { code?: string }).code !== "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL") throw e;
+    // oxlint-disable-next-line eslint/preserve-caught-error -- the cause quotes the word
+    throw new Error("a word on the command line belongs to no flag (it is not shown here). Quote a value with spaces");
+  }
+};
+
 /** Reads the command line and every file it names. Throws with a message for the person at the terminal. */
 export function loadConfig(argv: string[], drivers: Registry = DRIVERS): LocalConfig {
-  const { values } = parseArgs({
+  const { values } = readFlags({
     args: withLanCertPair(withExampleRobot(argv, drivers)),
     strict: true,
     allowPositionals: false,

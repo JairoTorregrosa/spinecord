@@ -148,18 +148,24 @@ void encoders() {
   turn(80, 13, 35);
   check(has(read("right"), R"("position_deg","value":-10)"), "two channels, b first: backward");
 
-  // at the next hello the other way around: the disc rests with its slot closed, both channels rest high
+  // at the next hello the other way around: the disc rests with its slot closed
   sim::set(34, false);
-  turn(2, 35, 13);
   ask(hello(config()), 900);
   for (int i = 0; i < 5; i++) {
     sim::at(7500 + 15000 * i, [] { sim::set(34, true); });
     sim::at(15000 + 15000 * i, [] { sim::set(34, false); });
   }
-  for (int i = 0; i < 4; i++) sim::at(1000 + 1000 * i, [i] { sim::set(i % 2 ? 13 : 35, i >= 2); });
   cable(100);
   check(has(read("left"), R"("position_deg","value":90)"), "and five from a slot that was closed");
-  check(has(read("right"), R"("position_deg","value":1)"), "the first step from any rest is a count");
+  // two channels rest in each of their four states in turn; four steps forward are one degree
+  const auto step = [](int i) { sim::set(i % 2 ? 13 : 35, i % 4 < 2); };
+  for (int rest = 0; rest < 4; rest++) {
+    ask(hello(config()), 900);
+    for (int i = 0; i < 4; i++) sim::at(1000 + 1000 * i, [=] { step(rest + i); });
+    cable(100);
+    check(has(read("right"), R"("position_deg","value":1})"), "the first step from any rest is a count");
+    step(rest);
+  }
   sim::set(34, true);
 }
 

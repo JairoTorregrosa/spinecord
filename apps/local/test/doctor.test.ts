@@ -44,6 +44,7 @@ function probes(over: Partial<Probes> & { runs?: Record<string, RunResult> } = {
     interfaces: () => ({ lo0: [], en0: [{ address: "10.0.0.5", family: "IPv4", internal: false } as never] }),
     defaultRoute: async () => "10.0.0.5",
     realpath: (p) => p,
+    mode: () => 0o100600,
     ...over,
     calls,
   };

@@ -68,7 +68,8 @@ export function readBuild(raw: unknown, where: string, family: RobotFamily): Twi
     );
   const profile = isObj(raw.profile) ? raw.profile : {};
   const unconfirmed = readUnconfirmed(t.unconfirmed, where, [...kind.parts, ...BODY_WORDS], {
-    pair: raw.pair !== undefined,
+    // a family whose files have no pair knows its sides in another way
+    pair: raw.pair !== undefined || !family.keys.includes("pair"),
     drivetrain: profile.drivetrain !== undefined,
   });
   const drive = readDrive(t.drive, where, profile.drivetrain !== undefined);

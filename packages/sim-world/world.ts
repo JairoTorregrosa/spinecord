@@ -829,6 +829,8 @@ export class World {
   last_push_n = 0;
   /** Fraction (0..1) of its wheel travel the last physics step did: below 1 when the body came to rest against something. */
   last_step_fraction = 1;
+  /** How many times setPose put the robot somewhere: whoever integrates its turns by itself starts over at each. */
+  teleports = 0;
   /** Real turning rate during the last physics step (deg/s, counter-clockwise-positive). */
   rate_deg_s = 0;
   /** Trip meter since the last teleport: path length of the axle centre (turning on the spot adds nothing). */
@@ -1056,6 +1058,7 @@ export class World {
     const unstable = this.placeProblem(p);
     if (unstable) throw new Error(`setPose: ${unstable}`);
     this.pose = { ...p };
+    this.teleports++;
     this.placedOnTerrain();
     this.last_stalled = false;
     this.rate_deg_s = 0;

@@ -115,7 +115,8 @@ export class LocalRobot {
   readonly name: string | null;
   private readonly connectBase: string | null;
   private attachError: string | null = null; // why the last attempt to bring the robot online failed
-  private attachNeedsPerson = false; // that failure repeats until a person changes something (a bridge to reinstall)
+  /** What has to happen first, when trying again is not enough: a person fixes something, or another server ends. */
+  private attachUntil: "person" | "taken" | undefined; // that failure repeats until a person changes something (a bridge to reinstall)
   private link: RobotLink = "offline";
   private activity: RobotActivity = "idle";
   private life: Life = "serving";
@@ -172,14 +173,16 @@ export class LocalRobot {
   /** What a person must do to bring the robot online, with the reason the last attempt failed when one did. */
   private get connectHint(): string | null {
     if (this.attachError === null) return this.connectBase;
-    if (this.attachNeedsPerson)
+    if (this.attachUntil === "taken")
+      return `${this.attachError}. Nothing is wrong with it: end the other server, or drive it from there. This server asks again by itself and has the robot when that one lets it go.`;
+    if (this.attachUntil === "person")
       return `This robot does not come online by itself: every attempt fails until this is fixed. ${this.attachError}`;
     return `${this.connectBase ? `${this.connectBase} ` : ""}The last attempt failed: ${this.attachError}`;
   }
   /** A source tried to bring the robot online and could not; `list_robots` shows why until an attach succeeds. */
-  attachFailed(why: string, needsPerson = false): void {
+  attachFailed(why: string, until?: "person" | "taken"): void {
     this.attachError = why;
-    this.attachNeedsPerson = needsPerson;
+    this.attachUntil = until;
   }
   listing() {
     return {
@@ -324,7 +327,14 @@ export class LocalRobot {
     } catch (e) {
       // a move that failed on the way (the link dropped) is never "send it again": the robot may be somewhere else
       if (e instanceof RuntimeError && e.retryable && !(e instanceof LocalError && e.afterMove))
-        throw new LocalError(e.code, `${e.message} ${MAY_HAVE_MOVED}`, false, undefined, true, e.measured).from(e);
+        throw new LocalError(
+          e.code,
+          `${e.message}${/[.!?]$/.test(e.message) ? "" : "."} ${MAY_HAVE_MOVED}`,
+          false,
+          undefined,
+          true,
+          e.measured,
+        ).from(e);
       throw e;
     } finally {
       // a stop or a fault that came meanwhile owns the state; only an undisturbed move goes back to idle

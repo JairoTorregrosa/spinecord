@@ -8,10 +8,10 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, networkInterfaces, type NetworkInterfaceInfo } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { paysBeforeProfile, type Env } from "../../../examples/assistant/setup";
-import { loadConfig, REPO, type LocalConfig } from "./config";
+import { loadConfig, REPO, usage, type LocalConfig } from "./config";
 import { CHAT_SDK_INSTALL, chatSdkMissing } from "./chat-sdk";
 import { DRIVERS } from "./drivers";
-import { familyOf, flagList, type Driver, type Registry } from "./drivers/driver";
+import { driverById, familyOf, flagList, type Doubt, type Driver, type Registry } from "./drivers/driver";
 import { chooseInterface, defaultRouteAddress } from "./lan";
 import { describeUnconfirmed } from "./twin-build";
 
@@ -46,6 +46,8 @@ export interface Probes {
   interfaces(): NodeJS.Dict<NetworkInterfaceInfo[]>;
   defaultRoute(): Promise<string | null>;
   realpath(path: string): string;
+  /** The permission bits of a file, null where the system has none (Windows). */
+  mode(path: string): number | null;
 }
 
 /** The bun this repository pins (root package.json `packageManager`), which the README states as the minimum. */
@@ -217,11 +219,47 @@ async function checkFirewall(p: Probes): Promise<Line | null> {
   };
 }
 
+/** A wheel above this is most likely in millimetres, cm. */
+const LARGE_WHEEL_CM = 20;
+function wheelDoubt(wheel_cm: number | undefined): Doubt[] {
+  return wheel_cm !== undefined && wheel_cm > LARGE_WHEEL_CM
+    ? [
+        {
+          check: "wheel",
+          reason: `wheel_diameter_cm is ${wheel_cm}: a wheel of ${wheel_cm} cm is large for a robot like this, and every distance is measured with it`,
+          next: `measure the wheel; if it is ${wheel_cm} mm, write ${wheel_cm / 10}`,
+        },
+      ]
+    : [];
+}
+
+/**
+ * Flags as a line may show them. Flags that would not start the server keep their names only: a value that is wrong may
+ * be a secret in the wrong place, a board's token instead of its file.
+ */
+function shownFlags(args: readonly string[], valid: boolean, drivers: Registry): string {
+  if (valid) return args.join(" ");
+  const known = new Set(usage(drivers).match(/--[a-z0-9-]+/g));
+  return args
+    .map((a) => a.split("=")[0]!)
+    .filter((a) => known.has(a))
+    .map((a) => `${a} ...`)
+    .join(" ");
+}
+function starts(args: string[], drivers: Registry): boolean {
+  try {
+    loadConfig(args, drivers);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** `claude mcp get spinecord` has no JSON form; its Scope, Status and Args lines are read, and nothing is printed. */
-async function checkClaude(p: Probes, robotArgs: string[], portHeld: boolean): Promise<Line> {
+async function checkClaude(p: Probes, drivers: Registry, robotFlags: string, portHeld: boolean): Promise<Line> {
   const main = join(p.repo, "apps", "local", "main.ts");
   // by its full path: the doctor runs in the folder Claude Code starts in, and the printed line registers there
-  const printAdd = [`bun "${main}" --print-add`, ...robotArgs].join(" ");
+  const printAdd = [`bun "${main}" --print-add`, robotFlags].filter(Boolean).join(" ");
   if (p.which("claude") === null)
     return {
       status: "fail",
@@ -258,9 +296,12 @@ async function checkClaude(p: Probes, robotArgs: string[], portHeld: boolean): P
       reason: `spinecord is registered (${scope} scope), but it runs ${args.split(" ")[0] || "nothing"}, not this clone's ${main}`,
       next: again,
     };
-  const flags = norm(args)
+  const registered = norm(args)
     .slice(mains.find((m) => norm(args).startsWith(m))!.length)
-    .trim();
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const flags = shownFlags(registered, starts(registered, drivers), drivers);
   const status = r.out.match(/^\s*Status:\s*(.*)$/m)?.[1]?.trim() ?? "";
   if (/fail|error/i.test(status))
     return {
@@ -394,14 +435,21 @@ export async function doctor(o: DoctorOptions, p: Probes): Promise<{ lines: Line
       check: "robots",
       reason: config.robots.map((r) => `${r.source} ${r.id}`).join(", "),
     });
-    // what each twin will have, so that a person can compare it with the robot on the table
-    for (const r of config.robots)
-      if (r.source === "twin") {
+    const doubts = (id: string, found: Doubt[]) => {
+      for (const w of found) add({ status: "warn", check: `${w.check} ${id}`, reason: w.reason, next: w.next });
+    };
+    for (const r of config.robots) {
+      if (r.source === "pages") continue;
+      doubts(r.id, wheelDoubt(r.robot.profile.drivetrain?.wheel_diameter_cm));
+      if (r.source !== "twin") {
+        // a file's permissions are this computer's
+        if (!o.filesOnly) doubts(r.id, driverById(drivers, r.source).warnings?.(r, p.mode) ?? []);
+      } else {
+        // what each twin will have, so that a person can compare it with the robot on the table
         // loadConfig refuses a twin of a family without one
         const twin = familyOf(drivers, r.robot, r.id).twin!;
         add({ status: "ok", check: `twin ${r.id}`, reason: twin.describe(r) });
-        for (const w of twin.warnings(r))
-          add({ status: "warn", check: `${w.check} ${r.id}`, reason: w.reason, next: w.next });
+        doubts(r.id, twin.warnings(r));
         if (r.unconfirmed?.length)
           add({
             status: "warn",
@@ -410,6 +458,7 @@ export async function doctor(o: DoctorOptions, p: Probes): Promise<{ lines: Line
             next: "confirm each with the person, the brick or a calibration on the real robot, then take it out of twin.unconfirmed",
           });
       }
+    }
     if (config.view?.chat) {
       const missing = (o.chatSdkMissing ?? chatSdkMissing)();
       add(
@@ -448,7 +497,11 @@ export async function doctor(o: DoctorOptions, p: Probes): Promise<{ lines: Line
     }
   } else add({ status: "warn", check: "ports", reason: "not checked: the robot flags above do not parse" });
   const held = lines.some((l) => l.check === "port" && l.status === "fail");
-  add(await bounded("claude code", CLAUDE_MS + ms, () => checkClaude(p, o.robotArgs, held)));
+  add(
+    await bounded("claude code", CLAUDE_MS + ms, () =>
+      checkClaude(p, drivers, shownFlags(o.robotArgs, config !== null, drivers), held),
+    ),
+  );
   if (o.assistant) add(await bounded("assistant", ms * 2, () => checkAssistant(p)));
   return { lines, code: lines.some((l) => l.status === "fail") ? 1 : 0 };
 }
@@ -562,6 +615,7 @@ export const realProbes = (): Probes => ({
   portFree,
   interfaces: networkInterfaces,
   defaultRoute: defaultRouteAddress,
+  mode: (path) => (process.platform === "win32" ? null : statSync(path).mode),
   realpath: (path) => {
     try {
       return realpathSync(path);

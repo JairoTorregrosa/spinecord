@@ -119,6 +119,7 @@ describe("a loop on an ev3dev brick", () => {
   /** Each test starts online, idle, with the arm at 0 and the sensors at rest, also when it is tried again. */
   const fresh = async () => {
     await start();
+    logs.length = 0; // of the attempt before, when a test is tried again
     await callTool(fleet!.robots, "stop", { robot_id: "dev" });
     for (const m of [0, 1]) brick!.setMotorInPlace(m, "position", 0);
     brick!.setSensorInPlace(0, "value0", 0);

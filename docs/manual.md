@@ -4,7 +4,7 @@ For coding agents and developers. A person who only wants to drive a robot reads
 
 spinecord is two products in one repository, served by one process that an MCP client starts on your computer:
 
-1. **The MCP server** ([`apps/local`](../apps/local)): how a model reaches the physical world. It serves one fixed set of 16 generic MCP tools (discover, sense, act, programs, loops) and runs the reflexes next to the hardware: bounded moves, `until` conditions, loops, a verified `stop`. Behind the tools stands a robot: a LEGO EV3 on stock firmware over USB (through the bridge page), an EV3 on ev3dev over SSH, devices that browser pages lend (a phone's camera, microphone, speaker), or a twin.
+1. **The MCP server** ([`apps/local`](../apps/local)): how a model reaches the physical world. It serves one fixed set of 16 generic MCP tools (discover, sense, act, programs, loops) and runs the reflexes next to the hardware: bounded moves, `until` conditions, loops, a verified `stop`. Behind the tools stands a robot: a LEGO EV3 on stock firmware over USB (through the bridge page), an EV3 on ev3dev over SSH, a robot you built on an ESP32 over Wi-Fi, devices that browser pages lend (a phone's camera, microphone, speaker), or a twin.
 2. **The 3D simulator**: the twin. A byte-level emulator of the EV3 firmware ([`sim-ev3`](../packages/sim-ev3)) in a world with physics, sensor models and terrain ([`sim-world`](../packages/sim-world)), drawn in a 3D page a person watches and touches ([`twin-view`](../apps/twin-view), `--view`), from the sizes of real LEGO parts ([`lego-parts`](../packages/lego-parts)). The twin runs the real `Ev3Provider` against the emulated brick: a model calls the same tools on a twin and on a real robot, and the server runs the same driver code for both.
 
 The seam between them is the robot file: one file describes a robot for the runtime (`profile`, `hardware`) and for its twin (`twin`: what is plugged in, the footprint, the look), so `--ev3 robot.json --twin robot.json` runs a robot and its twin side by side. No account, no network service: the MCP server, the runtime and every robot, twins included, live in that one process.
@@ -17,6 +17,7 @@ flowchart LR
     E[driver-ev3<br/>stock firmware] -- WebSocket on 127.0.0.1 --> P[bridge page<br/>Chrome or Edge · WebHID]
     P -- USB --> B1[EV3]
     V[driver-ev3dev<br/>SSH bridge] -- SSH --> B2[EV3 on ev3dev]
+    S[driver-esp32<br/>JSON lines] -- Wi-Fi --> B3[ESP32<br/>firmware/esp32]
     H[page-hub] -- WebSocket --> G[peripheral page<br/>phone or computer]
   end
   subgraph sim [3D simulator]
@@ -25,6 +26,7 @@ flowchart LR
   end
   R --> E
   R --> V
+  R --> S
   R --> H
   R --> T
   L -- "--view: WebSocket on 127.0.0.1" --> X
@@ -38,8 +40,9 @@ flowchart LR
 | [`runtime`](../packages/runtime) | runs tools next to the hardware: chunking, conditions, programs, loops |
 | [`driver-ev3`](../packages/driver-ev3) | LEGO EV3, stock firmware, direct commands over WebHID |
 | [`driver-ev3dev`](../packages/driver-ev3dev) | LEGO EV3 on ev3dev, SSH line bridge with on-brick watchdog and loops |
+| [`driver-esp32`](../packages/driver-esp32) | a robot on an ESP32 that runs [`firmware/esp32`](../firmware/esp32), JSON lines over Wi-Fi |
 | [`page-hub`](../packages/page-hub) | the peripheral pages of one robot, as a provider |
-| [`apps/local`](../apps/local) | the server: MCP over stdio, the runtime and the robots (twin, ev3dev, stock EV3, pages) in one bun process |
+| [`apps/local`](../apps/local) | the server: MCP over stdio, the runtime and the robots (twin, ev3dev, stock EV3, ESP32, pages) in one bun process |
 | [`apps/robot-page`](../apps/robot-page) | the bridge page a person opens in Chrome or Edge to lend a stock EV3 over USB; `local` serves it on `127.0.0.1` |
 | [`apps/peripheral-page`](../apps/peripheral-page) | the page a person opens to lend a robot this computer's or a phone's camera, microphone, speaker, screen and buttons; `local --pages` serves it ([docs](peripheral-pages.md)) |
 
@@ -48,6 +51,7 @@ flowchart LR
 | Piece | Does |
 |---|---|
 | [`sim-ev3`](../packages/sim-ev3) | byte-level EV3 firmware emulator: the twin runs the real driver |
+| [`sim-esp32`](../packages/sim-esp32) | the ESP32 board emulated, by the firmware's own transcripts: its twin runs the real driver (no 3D body) |
 | [`sim-world`](../packages/sim-world) | JSON worlds, planar physics with terrain (ramps, platforms, steps, tilt and falls), sensor models, declarative training |
 | [`lego-parts`](../packages/lego-parts) | the real LEGO parts as data: sizes, ports, official builds ([docs](lego-parts.md)) |
 | [`apps/twin-view`](../apps/twin-view) | the 3D page a person opens to watch the twins move with the MCP calls, and to move the robot, set boxes down and press the brick's buttons; `local --view` serves it on `127.0.0.1`, and with `--chat` a chat with Claude in it ([docs](chat-voice.md)) |
@@ -163,6 +167,8 @@ Without arguments the server runs a simulated twin of the example robot (`r1-sim
 | the twin of the example robot | none, or `--twin` (`--world <world.json>` for another room) |
 | a LEGO EV3 on stock firmware, USB | `--ev3`, then open `http://127.0.0.1:8767/` in Chrome or Edge and press "Connect EV3". Keep that tab open; it may be covered or in the background |
 | a LEGO EV3 on ev3dev | `--ev3dev --ssh robot@HOST --install-bridge`, after the ssh key below |
+| a robot on an ESP32 | `--esp32 <robot.json> --token-file <file>`, after [its firmware and token](#a-robot-on-an-esp32) |
+| the twin of the example ESP32 car | `--twin deployments/example/robots/car.json` |
 | an EV3 and its twin | `--ev3 --twin` |
 | the twin of the example arm: two free motors and a touch sensor, no wheels | `--twin deployments/example/robots/arm.json` |
 | a robot file of your own | `--robot <robot.json>`, `--twin <robot.json>`; `--ev3 <robot.json>` or `--ev3dev <robot.json>` to choose how an EV3 is reached |
@@ -237,9 +243,34 @@ ssh robot@HOST exit
 
 Then register with `--ev3dev --ssh robot@HOST --install-bridge`: `--install-bridge` copies the bridge (one Python file) to the brick. A brick that is off or out of reach does not stop the server: `list_robots` shows it `offline` with what to check, the server keeps trying, and the robot is `online` when the brick answers.
 
+### A robot on an ESP32
+
+The example is a two-wheeled car: [`deployments/example/robots/car.json`](../deployments/example/robots/car.json). Its twin needs nothing but the file:
+
+```sh
+bun apps/local/main.ts --print-add --twin deployments/example/robots/car.json
+```
+
+For the real one:
+
+1. Wire it, flash the board and give it your network and a token over USB: [`firmware/esp32/README.md`](../firmware/esp32/README.md). A token is a long random secret of 16 to 128 characters.
+2. Put the same token in a file that holds nothing else, outside any repository.
+3. Copy `car.json` and make it your car: the pins, `counts_per_rev`, `rated_deg_s`, the wheel's diameter, the axle track, and `address` (`<name>.local`, or the board's IP address where that name does not resolve).
+4. Print the line that registers it:
+
+```sh
+bun apps/local/main.ts --print-add --esp32 ~/my-robot/car.json --token-file ~/car-token
+```
+
+The token file is plain text with the token alone, and yours alone to read: `chmod 600 ~/car-token` on macOS and Linux.
+
+`--address <host[:port]>` replaces the file's address. Without `--token-file` the token comes from the environment variable `SPINECORD_ESP32_TOKEN`, which reaches the server only when the client that starts it passes it on. A board that is off or out of reach does not stop the server: `list_robots` shows it `offline` with what to check, and it is `online` when it answers. Keep the car still for its first second online: the board measures the gyro's bias. One server drives a board at a time: the one started last takes it, and an earlier one lists the car `offline`, says that another server drives it, and has it back when that one ends.
+
+The wheels of the example are measured in steps of 18 degrees, about 1 cm of travel, so a drive ends within a step of what was asked. Turns end by the gyro.
+
 ### Check the direction before the first run
 
-Put the robot on the floor with free space ahead and ask: "drive forward 5 cm". Look at it. If it went backward, the motors are mounted the other way round: open the robot file (`deployments/example/robots/r1.json` in your clone, or your own file), change `"forward_sign": 1` to `"forward_sign": -1` under `profile.drivetrain`, save, and start Claude Code again.
+Put the robot on the floor with free space ahead and ask: "drive forward 5 cm". Look at it. If it went backward, the motors are mounted the other way round: open the robot file (`deployments/example/robots/r1.json` in your clone, or your own file), change `"forward_sign": 1` to `"forward_sign": -1` under `profile.drivetrain`, save, and start Claude Code again. On an ESP32 set `invert` for the motor that turns the wrong way instead.
 
 ### Stopping the robot
 
@@ -250,10 +281,11 @@ Put the robot on the floor with free space ahead and ask: "drive forward 5 cm". 
 | Close Claude Code | The server stops every motor before it exits |
 | Stock EV3: close the bridge tab or pull the USB cable | No further command reaches the brick. The one that is running ends by itself: every motion command is limited to 250 ms on the brick |
 | ev3dev: the network or the computer goes away | A watchdog on the brick brakes every motor after 1 s without a message. A second process on the brick brakes them when the bridge itself is killed |
+| ESP32: the network or the computer goes away | The board brakes every motor when the connection closes, or after 1 s without a message |
 
 One Claude Code session per robot, which is why the registration has local scope. With `-s user` every Claude Code session on the computer starts its own server with the same robots. A second session opens a second link to the same ev3dev brick, and when either session ends, the brick brakes every motor, also in the middle of a move of the other session. With `--ev3` the second session's server does not start: the page's port is taken.
 
-Keep a hand near the robot on a first run. These paths are tested against the twin, the byte-level EV3 emulator and a fake ev3dev brick; what has run on a real brick is in the next section.
+Keep a hand near the robot on a first run. These paths are tested against the twin, the byte-level EV3 emulator, a fake ev3dev brick and the ESP32's firmware compiled for a computer; what has run on a real brick is in the next section.
 
 ### What has run on a real brick
 
@@ -265,6 +297,7 @@ Keep a hand near the robot on a first run. These paths are tested against the tw
 | EV3 on ev3dev with bridge version 5: version 4 plus a hello that may leave out `pair`. A robot without a `pair` needs it; a robot with one runs on version 4 too | not run |
 | EV3 on ev3dev with bridge version 4 | run on 2026-11-22: stop, `Esc`, the square, `kill -9` of the bridge, the guard |
 | EV3 on ev3dev with a bridge before version 4 | run on 2026-11-21 |
+| A robot on an ESP32 (`--esp32`) | not run |
 
 The dated log and the checklist of what to run: [`docs/hardware-log.md`](hardware-log.md).
 

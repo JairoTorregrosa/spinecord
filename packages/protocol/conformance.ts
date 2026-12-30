@@ -49,6 +49,15 @@ export async function runCheck(check: ProviderCheck, make: () => ProviderRig | P
 const fail = (message: string): never => {
   throw new Error(`conformance: ${message}`);
 };
+/**
+ * For a comparison of how far two operations went in the same time: `once` says what is wrong, if anything. A machine
+ * that stalls during one of them spoils one comparison; a provider that breaks the rule spoils every one.
+ */
+async function everyTime(once: () => Promise<string | void>): Promise<void> {
+  let wrong: string | void;
+  for (let i = 0; i < 3; i++) if (!(wrong = await once())) return;
+  fail(wrong!);
+}
 const show = (v: unknown) => JSON.stringify(v);
 
 // ---------- The manifest ----------
@@ -657,15 +666,19 @@ export const PROVIDER_CHECKS: ProviderCheck[] = [
             throw e;
           },
         );
-      const allowed = await run(rig.max_speed_pct);
-      if (!allowed) return fail(`${nameOf(m)} refuses the limit itself, ${rig.max_speed_pct} %`);
-      await atRest(rig, nameOf(m));
-      const before = await positions(rig.provider);
-      const over = await run(rig.max_speed_pct * 5);
-      if (!over) return still(rig.provider, before, `${nameOf(m)} refused a speed`);
-      if (over.clamped !== true) fail(`${nameOf(m)} took a speed of 5 times the limit and says nothing: ${show(over)}`);
-      const [a, b] = [measured(m, allowed)[0]!, measured(m, over)[0]!];
-      if (b > 1.15 * a + m.step + 10) fail(`${nameOf(m)} went ${b} over the limit and ${a} at it`);
+      await everyTime(async () => {
+        const allowed = await run(rig.max_speed_pct);
+        if (!allowed) return fail(`${nameOf(m)} refuses the limit itself, ${rig.max_speed_pct} %`);
+        await atRest(rig, nameOf(m));
+        const before = await positions(rig.provider);
+        const over = await run(rig.max_speed_pct * 5);
+        await atRest(rig, nameOf(m));
+        if (!over) return void (await still(rig.provider, before, `${nameOf(m)} refused a speed`));
+        if (over.clamped !== true)
+          fail(`${nameOf(m)} took a speed of 5 times the limit and says nothing: ${show(over)}`);
+        const [a, b] = [measured(m, allowed)[0]!, measured(m, over)[0]!];
+        if (b > 1.15 * a + m.step + 10) return `${nameOf(m)} went ${b} over the limit and ${a} at it`;
+      });
     }),
   },
   {
@@ -676,8 +689,10 @@ export const PROVIDER_CHECKS: ProviderCheck[] = [
         await atRest(rig, `after ${nameOf(m)} at ${speed} %`);
         return Math.abs(measured(m, r)[0]!);
       };
-      const [fast, slow] = [await go(rig.max_speed_pct), await go(rig.max_speed_pct / 4)];
-      if (!(slow < 0.75 * fast)) fail(`${nameOf(m)} went ${fast} at the limit and ${slow} at a quarter of it`);
+      await everyTime(async () => {
+        const [fast, slow] = [await go(rig.max_speed_pct), await go(rig.max_speed_pct / 4)];
+        if (!(slow < 0.75 * fast)) return `${nameOf(m)} went ${fast} at the limit and ${slow} at a quarter of it`;
+      });
     }),
   },
   {

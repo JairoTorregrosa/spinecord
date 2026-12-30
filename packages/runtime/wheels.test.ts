@@ -182,7 +182,7 @@ class Plant implements Provider {
     return { motors_stopped: true };
   }
 }
-function car(o: PlantOptions = {}, heading = true) {
+function car(o: PlantOptions = {}, heading = true, max_command_ms = 30000) {
   const clock = new FakeClock();
   const plant = new Plant(clock, o);
   const rt = createRuntime({
@@ -192,7 +192,7 @@ function car(o: PlantOptions = {}, heading = true) {
       id: "car",
       roles: {},
       notes: [],
-      limits: { max_speed_pct: 100, max_command_ms: 30000, max_program_ms: 60000, max_loop_ms: 30000 },
+      limits: { max_speed_pct: 100, max_command_ms, max_program_ms: 60000, max_loop_ms: 30000 },
       drivetrain: {
         type: "differential",
         pair_device: "car.pair",
@@ -247,6 +247,29 @@ describe("wheels that differ, 18 degrees per count", () => {
             expect(d.problem).toContain(`${jam ? "right_deg" : "left_deg"} turned 0 of the`);
             expect(d.ms).toBeLessThan(2000);
           }
+  });
+
+  test("a held wheel that the time runs out on is named too: by a move, by run_pair and by a program", async () => {
+    const pair = { device: "car.pair", command: "run_pair", args: { left_deg: 3600, right_deg: 3600, speed_pct: 30 } };
+    for (const jam of [0, 1] as const)
+      for (const count of [COUNT, 1])
+        for (const [tool, args, ms] of [
+          ["drive", { distance_cm: 150, speed_pct: 30 }, 400],
+          ["command_device", pair, 3000],
+        ] as const) {
+          const s = car({ jam, mute: true, count }, true, ms);
+          const why = `${jam ? "right_deg" : "left_deg"} counted nothing`;
+          const d = await s.call(tool, args);
+          expect(d.reason).toBe("timeout");
+          expect(d.problem).toContain(why);
+          expect(d.problem).not.toContain(jam ? "left_deg" : "right_deg");
+          const p = await s.call("run_program", { body: { call: { tool, args } } });
+          expect(p.steps[0]).toMatchObject({ reason: "timeout", problem: d.problem });
+        }
+    // a move that is only too long has no problem
+    const free = await car({}, true, 1000).call("drive", { distance_cm: 150, speed_pct: 30 });
+    expect(free.reason).toBe("timeout");
+    expect(free.problem).toBeUndefined();
   });
 
   test("a held wheel on a device that says nothing: stalled after one operation, whether it holds the heading or not", async () => {
@@ -325,6 +348,7 @@ describe("wheels that differ, 18 degrees per count", () => {
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     // the two wheels show one count of difference at most, and each stands somewhere inside its last one
     const most = 3 * HEADING_PER_COUNT;
+    let crooked = 0;
     for (let i = 0; i < 80; i++) {
       const o: PlantOptions = {
         motors: [0.8 + 0.2 * random(), 0.8 + 0.2 * random()],
@@ -336,10 +360,15 @@ describe("wheels that differ, 18 degrees per count", () => {
       const s = car(o);
       const d = await s.call("drive", args);
       const where = JSON.stringify([o, args, d]);
-      expect([where, d.reason]).toEqual([where, "completed"]);
+      // nor is it done when the heading is off by more than one count on each wheel, and it says so
+      const straight = Math.abs(s.plant.heading) <= 2 * HEADING_PER_COUNT;
+      expect([where, d.reason]).toEqual([where, straight ? "completed" : "stalled"]);
+      expect(d.problem === undefined).toBe(straight);
+      if (!straight) crooked++;
       expect([where, Math.abs(s.plant.heading) <= most]).toEqual([where, true]);
       expect([where, Math.abs(d.measured.distance_cm - args.distance_cm) <= 1.6]).toEqual([where, true]);
     }
+    expect(crooked).toBeLessThanOrEqual(4);
   });
 });
 
@@ -433,6 +462,30 @@ describe("wheels with a fine encoder", () => {
         expect(d.ms).toBeLessThan(2000);
         if (jam) expect(d.problem).toContain("right_deg stood still in 3 operations in a row while left_deg went on");
       }
+  });
+
+  test("a heading that contradicts the move does not excuse a wheel that stayed behind, however long the way", async () => {
+    for (const [share, tool, args, turned] of [
+      [0.82, "drive", { distance_cm: 100 }, -76],
+      [0.88, "drive", { distance_cm: 100 }, -50],
+      [0.8, "arc", { radius_cm: 60, angle_deg: -60 }, -104],
+    ] as const) {
+      const s = car({ count: 1 });
+      const command = s.plant.command.bind(s.plant);
+      s.plant.command = async (d, c, a, signal) => {
+        const r = await command(
+          d,
+          c,
+          { ...a, ...(c === "run_pair" ? { right_deg: +a.right_deg! * share } : {}) },
+          signal,
+        );
+        return c === "run_pair" ? { ...r, measured: { ...r.measured, right_deg: a.right_deg! } } : r;
+      };
+      const d = await s.call(tool, { ...args, speed_pct: 40 });
+      expect(Math.abs(d.measured.heading_change_deg - turned)).toBeLessThan(6);
+      expect([share, d.reason]).toEqual([share, "stalled"]);
+      expect(d.problem).toMatch(/right_deg turned .* degrees asked, and the heading changed by/);
+    }
   });
 
   test("a wheel that stayed behind is a stall although the device says completed", async () => {

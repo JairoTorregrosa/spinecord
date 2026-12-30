@@ -1,4 +1,5 @@
 export * from "./world";
+export * from "./motor";
 export * from "./physical-drive";
 export * from "./world-provider";
 export * from "./channels";

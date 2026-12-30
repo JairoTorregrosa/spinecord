@@ -164,10 +164,11 @@ export async function buildFleet(config: LocalConfig, o: FleetOptions): Promise<
       const robot = make({ ...(o.clock && { clock: o.clock }) });
       const family = familyOf(drivers, s.robot, s.id);
       if (!family.twin) throw new Error(`${s.id}: a robot of driver "${family.id}" has no simulated twin`);
-      const { runtime, brick, sim } = startTwin(family.twin, s, o.clock, hubs.get(s.id));
+      const { runtime, brick, sim, close } = startTwin(family.twin, s, o.clock, hubs.get(s.id));
       await robot.attach(runtime);
       await greet(robot, family.screen, o.log);
       if (brick) bricks.set(s.id, brick);
+      if (close) closers.push(close);
       sims.set(s.id, sim);
       robots.push(robot);
     } else {

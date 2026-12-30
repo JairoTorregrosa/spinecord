@@ -16,6 +16,7 @@ import {
 } from "../driver-ev3/encode";
 import type { Transport } from "../driver-ev3/transport";
 import { World, DT_MS, COLOR_RGB, DEFAULT_PUSH_N, checkDrive, slopeSlice } from "../sim-world/world";
+import { motorStep, type MotorModel } from "../sim-world/motor";
 import type { WorldHost } from "../sim-world/world-provider";
 import type { PhysicalDrive } from "../sim-world/physical-drive";
 import type { RobotProfile } from "../protocol/types";
@@ -80,70 +81,23 @@ export const MOTOR_TAU_MS = 76;
  */
 export const MEDIUM_MOTOR_TAU_MS = 76;
 /**
- * The lag reaches the commanded speed within this fraction of full speed, and from then on runs at it exactly: the
- * speed the brick reports (whole percent) is then the commanded one, and a stopping motor reads exactly 0.
+ * Brake: the firmware holds the shaft where the brake came (lms2012 d_pwm.c, state BRAKED: BrakeMotor sets
+ * Power = -TachoCnt * 400, full reverse power one degree past the stop point). The overshoot and return of that hold
+ * last some tens of ms and end on the stop point: the twin skips them and stops there.
  */
-const SETTLE_FRACTION = 0.002;
-
+const BRAKE_MS = 0;
 /**
- * One motor's speed (deg/s) over `h` ms, integrated exactly so that the result does not depend on how time is cut.
- * `tauMs` is that motor's time constant (MOTOR_TAU_MS, MEDIUM_MOTOR_TAU_MS).
- *
- * `run` is the speed the command asks for. A power command (`full` absent) is the motor's own first-order lag to the
- * speed that power gives. A speed command (`full` = the speed full power reaches now, `rate` unloaded) is regulated:
- * the firmware's speed loop (lms2012 d_pwm.c, dRegulateSpeed) saturates at full power while the speed is short of
- * the setpoint, so the shaft rises along the full-power lag and holds the setpoint once there. That is why a
- * regulated start is faster than an unregulated one. Measured on ev3dev (its own speed regulator, the nearest
- * measurement there is; docs/twin-fidelity.md, hw-log rows): `run_degrees 90 @20` turned 47 deg in its first 250 ms
- * and `run_pair @25` 59-60, where a 76 ms lag to the setpoint gives 36 and 45. No stock-firmware trace was found.
+ * An EV3 motor for motorStep (sim-world). Its speed commands are regulated: the firmware's speed loop (lms2012
+ * d_pwm.c, dRegulateSpeed) saturates at full power while the speed is short of the setpoint. That is why a regulated
+ * start is faster than an unregulated one. Measured on ev3dev (its own speed regulator, the nearest measurement there
+ * is; docs/twin-fidelity.md, hw-log rows): `run_degrees 90 @20` turned 47 deg in its first 250 ms and `run_pair @25`
+ * 59-60, where a 76 ms lag to the setpoint gives 36 and 45. No stock-firmware trace was found.
  */
-export function motorStep(
-  v0: number,
-  how: { run: number; full?: number } | "brake" | "coast",
-  h: number,
-  rate: number,
-  tauMs: number = MOTOR_TAU_MS,
-): { v: number; d: number } {
-  const t = h / 1000,
-    tau = tauMs / 1000,
-    f = rate / (COAST_MS_AT_100 / 1000);
-  if (typeof how === "object") {
-    const vt = how.run,
-      e0 = v0 - vt,
-      eps = SETTLE_FRACTION * rate;
-    if (Math.abs(e0) <= eps) return { v: vt, d: vt * t };
-    if (how.full !== undefined) {
-      // Saturated: the full-power lag toward vp, until it crosses vt at ts.
-      const vp = -Math.sign(e0) * how.full;
-      if ((vp - vt) * -Math.sign(e0) > eps) {
-        const ts = tau * Math.log((v0 - vp) / (vt - vp));
-        const dAt = (u: number) => vp * u + (v0 - vp) * tau * (1 - Math.exp(-u / tau));
-        if (t <= ts) return { v: vp + (v0 - vp) * Math.exp(-t / tau), d: dAt(t) };
-        return { v: vt, d: dAt(ts) + vt * (t - ts) };
-      }
-      // the setpoint is at (or past) what full power reaches: nothing to saturate toward, the plain lag
-    }
-    const ts = tau * Math.log(Math.abs(e0) / eps);
-    if (t <= ts) {
-      const e = Math.exp(-t / tau);
-      return { v: vt + e0 * e, d: vt * t + e0 * tau * (1 - e) };
-    }
-    return { v: vt, d: vt * t + e0 * tau * (1 - eps / Math.abs(e0)) };
-  }
-  if (v0 === 0) return { v: 0, d: 0 };
-  if (how === "coast") {
-    // Friction alone.
-    const s = Math.sign(v0),
-      u0 = Math.abs(v0),
-      ts = u0 / f,
-      tt = Math.min(t, ts);
-    return { v: t >= ts ? 0 : s * (u0 - f * t), d: s * (u0 * tt - (f * tt * tt) / 2) };
-  }
-  // Brake: the firmware holds the shaft where the brake came (lms2012 d_pwm.c, state BRAKED: BrakeMotor sets
-  // Power = -TachoCnt * 400, full reverse power one degree past the stop point). The overshoot and return of that
-  // hold last some tens of ms and end on the stop point: the twin skips them and stops there.
-  return { v: 0, d: 0 };
-}
+const motorModel = (type: MotorType | null): MotorModel => ({
+  tau_ms: type === "medium" ? MEDIUM_MOTOR_TAU_MS : MOTOR_TAU_MS,
+  coast_ms: COAST_MS_AT_100,
+  brake_ms: BRAKE_MS,
+});
 
 /**
  * The drive wheels of the robot this brick sits in, as they physically are: the wheel that really rolls and the
@@ -214,7 +168,7 @@ interface Motor {
   plugged: MotorType | null; // null = nothing plugged in
   type: number;
   rate: number; // deg/s at 100 %
-  tau: number; // time constant of its lag, ms
+  model: MotorModel;
   pos: number; // tacho degrees, fractional
   speedPct: number; // signed commanded speed while a command runs, 0 when none does
   setPct: number; // speed/power stored by A4/A5, used by A6
@@ -427,7 +381,7 @@ export class SimBrick implements Transport, WorldHost {
         plugged,
         type: plugged === null ? TYPE_NONE : plugged === "medium" ? TYPE_MEDIUM_MOTOR : TYPE_LARGE_MOTOR,
         rate: plugged === "medium" ? MEDIUM_DEG_S : LARGE_DEG_S,
-        tau: plugged === "medium" ? MEDIUM_MOTOR_TAU_MS : MOTOR_TAU_MS,
+        model: motorModel(plugged),
         pos: 0,
         speedPct: 0,
         setPct: 0,
@@ -585,7 +539,7 @@ export class SimBrick implements Transport, WorldHost {
       dt && this.world.terrain ? ((-this.world.slopeForceN() * dt.forward_sign) / 2) * (dt.wheel_diameter_cm / 2) : 0;
     this.motors.forEach((m, i) => {
       if (m.speedPct === 0) {
-        const r = motorStep(m.vel, m.braking ? "brake" : "coast", h, m.rate, m.tau);
+        const r = motorStep(m.vel, m.braking ? "brake" : "coast", h, m.rate, m.model);
         want[i] = r.d;
         vEnd[i] = r.v;
         return;
@@ -614,12 +568,12 @@ export class SimBrick implements Transport, WorldHost {
           cap = Math.max(cap, reach);
         }
       }
-      const run = motorStep(m.vel, m.regulated ? { run: vt, full: cap } : { run: vt }, active, m.rate, m.tau);
+      const run = motorStep(m.vel, m.regulated ? { run: vt, full: cap } : { run: vt }, active, m.rate, m.model);
       let d = run.d,
         v = run.v;
       if (m.until !== null && at + h >= m.until - 1e-9) {
         ends[i] = true;
-        const after = motorStep(v, m.holdBrake ? "brake" : "coast", h - active, m.rate, m.tau);
+        const after = motorStep(v, m.holdBrake ? "brake" : "coast", h - active, m.rate, m.model);
         d += after.d;
         v = after.v;
       }

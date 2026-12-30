@@ -2,16 +2,17 @@
 #include <Arduino.h>
 class TwoWire {
  public:
-  bool begin(int sda, int, uint32_t) {
+  bool begin(int sda, int, uint32_t hz) {
+    if (hz != 400000) sim::fatal("the I2C bus runs at 400 kHz");
     if (on_) sim::fatal("an I2C bus started twice");
-    on_ = true, sda_ = sda;
+    on_ = true, sda_ = sda, timeout_ms_ = 50;
     return true;
   }
   bool end() {
     on_ = false;
     return true;
   }
-  void setTimeOut(uint16_t) {}
+  void setTimeOut(uint16_t ms) { timeout_ms_ = ms; }
   void beginTransmission(uint8_t address) { address_ = address, sent_.clear(); }
   size_t write(uint8_t byte) {
     sent_ += static_cast<char>(byte);
@@ -42,11 +43,12 @@ class TwoWire {
  private:
   sim::Mpu* find() {
     if (!on_) sim::fatal("I2C used while it is off");
+    if (timeout_ms_ > 5) sim::fatal("a loose wire would hold the gyro task longer than 5 ms");
     const auto at = sim::mpus.find({sda_, address_});
     return at == sim::mpus.end() || !at->second.present ? nullptr : &at->second;
   }
   bool on_ = false;
-  int sda_ = -1;
+  int sda_ = -1, timeout_ms_ = 0;
   uint8_t address_ = 0;
   std::string sent_, got_;
 };

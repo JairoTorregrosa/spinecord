@@ -44,6 +44,7 @@ export const ev3: Driver<Ev3Source> = {
   example: EXAMPLE_ROBOT,
   flags: {},
   fromFlags: () => ({}),
+  fields: [],
   fromEntry: () => ({}),
   single: "one stock-firmware EV3 per process: the page lends one brick",
   page: { what: "the EV3 bridge page, --port" },

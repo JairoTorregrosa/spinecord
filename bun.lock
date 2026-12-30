@@ -40,6 +40,9 @@
         "@anthropic-ai/claude-agent-sdk": "0.3.319",
       },
     },
+    "packages/driver-esp32": {
+      "name": "@spinecord/driver-esp32",
+    },
     "packages/driver-ev3": {
       "name": "@spinecord/driver-ev3",
     },
@@ -51,6 +54,9 @@
     },
     "packages/runtime": {
       "name": "@spinecord/runtime",
+    },
+    "packages/sim-esp32": {
+      "name": "@spinecord/sim-esp32",
     },
     "packages/sim-ev3": {
       "name": "@spinecord/sim-ev3",
@@ -174,6 +180,8 @@
 
     "@spinecord/chat-sdk": ["@spinecord/chat-sdk@workspace:apps/chat-sdk"],
 
+    "@spinecord/driver-esp32": ["@spinecord/driver-esp32@workspace:packages/driver-esp32"],
+
     "@spinecord/driver-ev3": ["@spinecord/driver-ev3@workspace:packages/driver-ev3"],
 
     "@spinecord/driver-ev3dev": ["@spinecord/driver-ev3dev@workspace:packages/driver-ev3dev"],
@@ -183,6 +191,8 @@
     "@spinecord/page-hub": ["@spinecord/page-hub@workspace:packages/page-hub"],
 
     "@spinecord/runtime": ["@spinecord/runtime@workspace:packages/runtime"],
+
+    "@spinecord/sim-esp32": ["@spinecord/sim-esp32@workspace:packages/sim-esp32"],
 
     "@spinecord/sim-ev3": ["@spinecord/sim-ev3@workspace:packages/sim-ev3"],
 

@@ -6,8 +6,9 @@ import { MockProvider } from "../../../packages/runtime/mock";
 import { createRuntime } from "../../../packages/runtime/runtime";
 import { World, parseWorld } from "../../../packages/sim-world/world";
 import { keepAttached } from "../src/attach";
-import { DRIVERS } from "../src/drivers";
 import type { Driver, HardwareSource, Registry, RobotFamily } from "../src/drivers/driver";
+import { ev3 } from "../src/drivers/ev3";
+import { ev3dev } from "../src/drivers/ev3dev";
 
 interface ToyFile extends RobotFileBase {
   hardware: { wheels: number };
@@ -25,6 +26,7 @@ const family: RobotFamily = {
   id: "toy",
   provider: "toy",
   keys: ["hardware", "pair"],
+  hardware: ["wheels"],
   help: { shape: "{driver, hardware: {wheels}, profile, pair}", notes: "It exists in tests only." },
   parse(raw, where): ToyFile {
     const { obj, positive } = fieldReaders(where);
@@ -67,15 +69,16 @@ const toy: Driver<ToySource> = {
   id: "toy-wire",
   family,
   help: {
-    flags: "  --toy-wire <robot.json>        a toy on a wire\n    --address <where>            where it is",
+    flags: "  --toy-wire <robot.json>        a toy on a wire\n    --wire <where>               where it is",
     config: '{"source": "toy-wire", "robot": path, "address": s}',
   },
-  flags: { address: { type: "string" }, "toy-key": { type: "string", path: true } },
+  flags: { wire: { type: "string" }, "toy-key": { type: "string", path: true } },
   fromFlags(flags, c) {
-    if (flags.address === undefined) throw new Error("a toy needs --address <where>");
+    if (flags.wire === undefined) throw new Error("a toy needs --wire <where>");
     const key = flags["toy-key"];
-    return { address: String(flags.address), ...(key === undefined ? {} : { key: c.path(key, "toy-key") }) };
+    return { address: String(flags.wire), ...(key === undefined ? {} : { key: c.path(key, "toy-key") }) };
   },
+  fields: ["address"],
   fromEntry({ address }, c) {
     if (typeof address !== "string") throw new Error(`${c.at("address")} must be a string`);
     return { address };
@@ -99,7 +102,8 @@ const toy: Driver<ToySource> = {
   },
 };
 
-export const WITH_TOY: Registry = [...DRIVERS, toy];
+/** The toy beside one real family: a fixed list, so that a new family of the server changes nothing here. */
+export const WITH_TOY: Registry = [ev3, ev3dev, toy];
 export const TOY_FILE = {
   driver: "toy",
   name: "Trompo",
