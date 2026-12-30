@@ -85,6 +85,19 @@ test("what the board cannot see stays unseen: a push backwards counts forwards o
   expect(await read(r, "left", "speed_deg_s")).toBe(0);
 });
 
+test("a released motor coasts, one that turns with any power too", async () => {
+  for (const min_duty_pct of [15, 0]) {
+    const file = carFile((raw) => (raw.hardware.motors.left.min_duty_pct = min_duty_pct));
+    const r = onSim({ file });
+    await r.provider.devices();
+    await r.provider.command("esp32.left", "run_time", { ms: 1000, speed_pct: 50, brake: false }, never());
+    const at = await read(r, "left", "position_deg");
+    await r.clock.sleep(700);
+    // 600 deg/s, and 600 ms from full speed to rest
+    expect(Math.abs((await read(r, "left", "position_deg")) - at - 90)).toBeLessThan(25);
+  }
+});
+
 test("a wall holds the wheels: stalled, and the distance sensor reads 2 cm or closer", async () => {
   const r = onSim({ world: new World(floor({ boxes: [{ id: "wall", x: 1030, y: 900, w: 10, h: 200 }] as any }), 1) });
   await r.provider.devices();

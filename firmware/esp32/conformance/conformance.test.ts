@@ -187,6 +187,35 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
       [{ id: 2, result: { ms: { min: 1200, max: 1900 }, measured: { degrees: 360 } } }],
     ));
 
+  test("a released motor coasts, one that turns with any power too", async () => {
+    for (const dead_duty_pct of [15, 0])
+      await run({
+        name: `dead under ${dead_duty_pct} %`,
+        config: car,
+        steps: [
+          ...hello,
+          { expect: { id: 1, ok: true } },
+          { world: { dead_duty_pct } },
+          {
+            send: {
+              op: "command",
+              id: 2,
+              device: "left",
+              command: "run_time",
+              args: { ms: 900, speed_pct: 50, brake: false },
+            },
+          },
+          { advance_ms: 950 },
+          { expect: { id: 2, ok: true } },
+          { send: { op: "command", id: 3, device: "left", command: "reset_position" } },
+          { expect: { id: 3, ok: true } },
+          { advance_ms: 500 },
+          { send: { op: "read", id: 4, device: "left", channels: ["position_deg"] } },
+          { expect: { id: 4, result: { readings: [{ value: { min: 36, max: 90 } }] } } },
+        ],
+      });
+  });
+
   test("a contact shorter than 5 ms is not a press", async () => {
     const config = { ...blind, hardware: { motors: {}, sensors: { bumper: { type: "digital", pin: 4, pull: "up" } } } };
     const { pair: _, ...one } = config as Fields;

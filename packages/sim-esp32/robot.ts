@@ -146,7 +146,7 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
       const how: MotorDrive =
         s.in1 >= 1 && s.in2 >= 1
           ? "brake"
-          : Math.abs(power) * 100 < s.nature.dead_pct
+          : power === 0 || Math.abs(power) * 100 < s.nature.dead_pct
             ? "coast"
             : { run: power * s.nature.rated_deg_s };
       return motorStep(s.speed, how, 1, s.nature.rated_deg_s, s.nature);
