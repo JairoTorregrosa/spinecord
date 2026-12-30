@@ -10,6 +10,7 @@
 namespace sc {
 
 constexpr int kProto = 1;
+constexpr int kMaxStops = 4;
 constexpr const char* kFirmware = "0.1.0";
 
 /** Time from `then` to `now`; 0 when an interrupt stamped `then` after `now` was read. */
@@ -44,8 +45,7 @@ class Wheel {
 
   const MotorConfig* config = nullptr;
   bool stalled = false;  // how the last command ended
-  /** To be called before the wheel is switched off. */
-  void stalledNow(uint64_t now);
+  void stalledNow() { stalled = true, asked_ = 0; }
 
  private:
   void set(Out out, float duty);
@@ -63,10 +63,11 @@ class Wheel {
   float speed_ = 0, integral_ = 0, push_ = 0;  // percent, the last two
   double asked_ = 0;         // degrees it should have turned since its last count
   uint64_t overdue_us_ = 0;  // when that became too much, 0 before
-  uint64_t pushed_us_ = 0;   // since when it has all the power it may get without a count, 0 when it has not
+  uint64_t full_us_ = 0;     // since when it has all the power it may get without a count, 0 when it has not
   float push_max_ = 0;       // that power, percent
   bool counted_ = false;     // forward, since start()
-  bool given_up_ = false;    // pushed for nothing: not again before it counts
+  bool pushing_ = false;     // since push_us_ of this direction
+  uint64_t push_us_[2] = {0, 0};  // when it was last pushed backward and forward, 0 when it has counted since
 };
 
 class Gyro {
@@ -141,7 +142,6 @@ class Core {
     uint64_t accepted_us, drive_us, settle_us, calm_us;
   };
   struct StopWait {
-    bool used = false;
     int conn;
     int64_t id;
     uint64_t since_us;
@@ -166,6 +166,9 @@ class Core {
   void flush(int conn);
   void sayHi(int conn);
   void sayReady();
+
+  /** Takes the stop at `i` out of the ones that wait, and answers it. */
+  void answerStop(int i, bool quiet);
 
   // connections and the board's state
   void endSession(bool close, const char* lastEvent);
@@ -207,7 +210,8 @@ class Core {
   Wheel wheel_[kMaxMotors];
   Gyro gyro_[kMaxSensors];
   Motion motion_[kMaxMotors];
-  StopWait stop_[4];
+  StopWait stop_[kMaxStops];  // the first stops_ wait for their answer, oldest first
+  int stops_ = 0;
   struct Sonar {
     bool have = false;
     Echo last{};

@@ -92,12 +92,13 @@ export class TestClock {
   }
 }
 
-export function onSim(o: { file?: Esp32RobotFile; world?: World } = {}) {
+export function onSim(o: { file?: Esp32RobotFile; world?: World; dead_duty_pct?: number } = {}) {
   const clock = new TestClock();
   const file = o.file ?? carFile();
   const sim = new SimEsp32({
     world: o.world ?? new World(floor(), 1),
     robot: file,
+    dead_duty_pct: o.dead_duty_pct,
     now: clock.now,
     sleep: clock.sleep,
   });

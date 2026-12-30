@@ -1,0 +1,64 @@
+{
+  "name": "stops-in-order",
+  "transport": "tcp",
+  "config": {
+    "bounds": { "max_speed_pct": 60, "max_op_ms": 3000 },
+    "hardware": {
+      "motors": {
+        "left": { "in1": 25, "in2": 26, "encoder": { "pin": 34, "counts_per_rev": 20 }, "rated_deg_s": 1200 },
+        "right": { "in1": 27, "in2": 33, "encoder": { "pin": 35, "counts_per_rev": 20 }, "rated_deg_s": 1200 }
+      },
+      "sensors": {
+        "front": { "type": "hc-sr04", "trig": 23, "echo": 32 },
+        "gyro": { "type": "mpu6050", "sda": 21, "scl": 22 }
+      }
+    },
+    "pair": { "left": "left", "right": "right" },
+    "heading": "gyro"
+  },
+  "steps": [
+    { "expect": { "ev": "hi" } },
+    { "send": { "op": "hello", "id": 1, "mac": "$mac", "config": "$config" } },
+    { "advance_ms": 900 },
+    { "expect": { "id": 1, "ok": true } },
+    { "send": { "op": "hb" } },
+    {
+      "send": {
+        "op": "command",
+        "id": 2,
+        "device": "pair",
+        "command": "run_pair",
+        "args": { "left_deg": 2000, "right_deg": 2000, "speed_pct": 40 }
+      }
+    },
+    { "advance_ms": 400 },
+    { "world": { "client": "serial" } },
+    { "send": { "op": "stop", "id": 3 } },
+    { "world": { "client": "a" } },
+    { "send": { "op": "stop", "id": 4 } },
+    { "send": { "op": "stop", "id": 5 } },
+    { "advance_ms": 300 },
+    { "expect": { "id": 2, "client": "a", "result": { "reason": "preempted" } } },
+    { "expect": { "id": 3, "client": "serial", "ok": true } },
+    { "expect": { "id": 4, "client": "a", "ok": true } },
+    { "expect": { "id": 5, "client": "a", "ok": true } },
+    {
+      "send": {
+        "op": "command",
+        "id": 6,
+        "device": "pair",
+        "command": "run_pair",
+        "args": { "left_deg": 2000, "right_deg": 2000, "speed_pct": 40 }
+      }
+    },
+    { "advance_ms": 400 },
+    { "send": { "op": "stop", "id": 7 } },
+    { "world": { "client": "serial" } },
+    { "send": { "op": "stop", "id": 8 } },
+    { "world": { "hang_up": "a" } },
+    { "send": { "op": "stop", "id": 9 } },
+    { "advance_ms": 300 },
+    { "expect": { "id": 8, "client": "serial", "ok": true } },
+    { "expect": { "id": 9, "client": "serial", "ok": true } }
+  ]
+}

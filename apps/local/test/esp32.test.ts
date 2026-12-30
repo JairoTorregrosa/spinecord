@@ -99,7 +99,8 @@ describe("configured", () => {
     refused((r) => (r.twin.drive = { mass_g: 500, grip: 0.8 })).toThrow("twin.drive.mass_g");
     refused((r) => (r.twin.drive = { tread: "rubber" })).toThrow("twin.drive.tread");
     refused((r) => (r.twin.view = {})).toThrow("twin.view");
-    refused((r) => (r.twin.esp32 = {})).toThrow("twin.esp32");
+    for (const esp32 of [{}, { dead_duty_pct: "35" }, { dead_duty_pct: 101 }, { dead_duty_pct: 35, ports: {} }])
+      refused((r) => (r.twin.esp32 = esp32)).toThrow("twin.esp32 must be {dead_duty_pct}");
     refused((r) => (r.hardware.sensors.light = { type: "analog", pin: 36 })).toThrow(
       /edited\.json: hardware\.sensors\.light is an analog sensor/,
     );
@@ -119,6 +120,8 @@ describe("configured", () => {
     const believed = await went(() => {});
     const bigger = await went((r) => (r.twin.drive = { wheel_diameter_cm: 9.75 }));
     expect(bigger / believed).toBeCloseTo(1.5, 1);
+    // no push gets a motor past what it needs when that is more than the board gives
+    expect(await went((r) => (r.twin.esp32 = { dead_duty_pct: 70 }))).toBeCloseTo(0, 1);
   });
   test("the help, the doctor and --print-add know it, and none shows the token", async () => {
     expect(usage()).toContain("--esp32 <robot.json>");
