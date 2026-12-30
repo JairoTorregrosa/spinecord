@@ -222,3 +222,84 @@ describe("a twin's board", () => {
     expect(r.sim.world).toBe(before);
   });
 });
+
+describe("what a viewer is shown", () => {
+  const wall = { id: "wall", x: 1040, y: 900, w: 10, h: 200 } as any;
+  test("the shafts as they really turn, forward positive, and the sensors by the channels the tools read", async () => {
+    const file = carFile((raw) => {
+      raw.hardware.motors.right.invert = true;
+      raw.hardware.sensors.bumper = { type: "digital", pin: 4, pull: "up" };
+      raw.hardware.battery = { pin: 36, ratio: 4, low_v: 6 };
+    });
+    const r = onSim({ file, world: new World(floor({ boxes: [wall] }), 1) });
+    const still = { deg: 0, speed_deg_s: 0, held: false, coasting: false };
+    // before any hello the board says nothing of its gyro
+    expect(r.sim.peek()).toMatchObject({ motors: { left: still, right: still }, sensors: { gyro: {} } });
+    await r.provider.devices();
+    const { x } = r.sim.world.pose;
+    await forward(r, 180);
+    const p = r.sim.peek();
+    const rolled = ((r.sim.world.pose.x - x) / (Math.PI * 6.5)) * 360;
+    expect(p.motors.left!.deg).toBeCloseTo(rolled, 1);
+    expect(p.motors.right!.deg).toBeCloseTo(rolled, 1);
+    expect(p.sensors.front!.distance_cm).toBeCloseTo(await read(r, "front", "distance_cm"), 0);
+    expect(p.sensors.gyro!.angle_deg).toBeCloseTo(await read(r, "gyro", "angle_deg"), 1);
+    expect(p.sensors.bumper).toEqual({ pressed: 0 });
+    expect(p.battery_v).toBeCloseTo(await read(r, "battery", "voltage_v"), 1);
+  });
+
+  test("a wheel that something holds is held, one left alone coasts, and no echo is null", async () => {
+    const r = onSim({ world: new World(floor({ boxes: [wall] }), 1) });
+    await r.provider.devices();
+    const seen: string[] = [];
+    const run = forward(r, 1440).then((x) => x.reason);
+    for (let i = 0; i < 400; i++) {
+      await r.clock.sleep(10);
+      seen.push(r.sim.peek().motors.left!.held ? "held" : "free");
+    }
+    expect(await run).toBe("stalled");
+    expect(seen).toContain("held");
+    expect(seen.at(-1)).toBe("free");
+
+    const far = onSim();
+    await far.provider.devices();
+    await pair(far, "run_pair", { left_deg: 360, right_deg: 360, speed_pct: 40, brake: false });
+    const now = far.sim.peek();
+    expect(now.motors.left).toMatchObject({ coasting: true, held: false });
+    expect(now.motors.left!.speed_deg_s).toBeGreaterThan(0);
+    expect(now.sensors.front).toEqual({ distance_cm: null });
+  });
+
+  test("watching changes nothing, noise included", async () => {
+    const went = async (watched: boolean) => {
+      const noise = { ...NO_NOISE, motor: 0.02, slip: 0.02, wheel_bias: 0.02, ultrasonic_cm: 0.5 };
+      const r = onSim({ world: new World(floor({ noise, boxes: [wall] }), 7) });
+      await r.provider.devices();
+      const run = forward(r, 540);
+      for (let i = 0; i < 150; i++) {
+        await r.clock.sleep(10);
+        if (watched) r.sim.peek();
+      }
+      await run;
+      return [{ ...r.sim.world.pose }, await read(r, "front", "distance_cm"), await read(r, "gyro", "angle_deg")];
+    };
+    expect(await went(true)).toEqual(await went(false));
+  });
+});
+
+test("a gyro feels the turn of the hand that carries the robot, all of it and once", async () => {
+  const r = onSim();
+  await r.provider.devices();
+  for (const [heading_deg, felt] of [
+    [90, 90],
+    [-60, -60],
+  ] as const) {
+    r.sim.world.carry({ x: 900, y: 950, th: (heading_deg * Math.PI) / 180 });
+    await r.clock.sleep(500);
+    expect(Math.abs((await read(r, "gyro", "angle_deg")) - felt)).toBeLessThan(0.5);
+  }
+  // another world is no turn
+  r.sim.setWorld(new World(floor(), 1));
+  await r.clock.sleep(500);
+  expect(Math.abs(await read(r, "gyro", "angle_deg"))).toBeLessThan(0.5);
+});

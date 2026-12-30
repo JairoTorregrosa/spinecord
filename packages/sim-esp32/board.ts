@@ -419,6 +419,11 @@ export class Board {
 
   // ---- reads -----------------------------------------------------------------------------------------------------
 
+  /** What the gyro of sensor `i` says now; null while it says nothing (calibrating, silent, no hello yet). */
+  gyro(i: number): { angle_deg: number; rate_deg_s: number } | null {
+    const g = this.gyros.get(i);
+    return g?.usable(this.now) ? { angle_deg: g.angle(), rate_deg_s: g.rate } : null;
+  }
   private kindOf(device: unknown): { kind: string; index: number } | null {
     const motor = this.wheels.findIndex((w) => w.name === device);
     if (motor >= 0) return { kind: "motor", index: motor };
