@@ -1,0 +1,424 @@
+{
+  "name": "provision",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "status",
+        "id": 1
+      }
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "wifi": "off",
+          "ip": {
+            "missing": true
+          },
+          "name": "esp32",
+          "provisioned": false
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 2,
+        "ssid": "",
+        "password": "example-password",
+        "token": "not-a-secret-test-token",
+        "name": "car"
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "contains": "ssid"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 3,
+        "ssid": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "password": "example-password",
+        "token": "not-a-secret-test-token",
+        "name": "car"
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "contains": "ssid"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 4,
+        "ssid": "example",
+        "password": "short",
+        "token": "not-a-secret-test-token",
+        "name": "car"
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "contains": "password"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 5,
+        "ssid": "example",
+        "password": "example-password",
+        "token": "fifteen-letters",
+        "name": "car"
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "contains": "token"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 6,
+        "ssid": "example",
+        "password": "example-password",
+        "token": "not-a-secret-test-token",
+        "name": "Car"
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "contains": "name"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 7,
+        "ssid": "example",
+        "password": "example-password",
+        "token": "not-a-secret-test-token",
+        "name": "-car"
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "contains": "name"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 8,
+        "ssid": "example",
+        "password": "example-password",
+        "token": "not-a-secret-test-token",
+        "name": "cccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "expect": {
+        "id": 8,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "contains": "name"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 9,
+        "ssid": "example",
+        "password": "example-password",
+        "token": "not-a-secret-test-token",
+        "name": null
+      }
+    },
+    {
+      "expect": {
+        "id": 9,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "contains": "name"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "status",
+        "id": 10
+      }
+    },
+    {
+      "expect": {
+        "id": 10,
+        "ok": true,
+        "result": {
+          "wifi": "off",
+          "provisioned": false
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "provision",
+        "id": 11,
+        "ssid": "example",
+        "password": "example-password",
+        "token": "not-a-secret-test-token",
+        "name": "car"
+      }
+    },
+    {
+      "advance_ms": 100
+    },
+    {
+      "expect": {
+        "id": 11,
+        "ok": true,
+        "result": {
+          "name": "car",
+          "provisioned": true,
+          "token": {
+            "missing": true
+          },
+          "password": {
+            "missing": true
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "status",
+        "id": 12
+      }
+    },
+    {
+      "expect": {
+        "id": 12,
+        "ok": true,
+        "result": {
+          "wifi": "joining",
+          "name": "car",
+          "provisioned": true
+        }
+      }
+    },
+    {
+      "advance_ms": 2000
+    },
+    {
+      "send": {
+        "op": "status",
+        "id": 13
+      }
+    },
+    {
+      "expect": {
+        "id": 13,
+        "ok": true,
+        "result": {
+          "wifi": "on",
+          "ip": {
+            "any": true
+          },
+          "name": "car",
+          "provisioned": true,
+          "ssid": {
+            "missing": true
+          }
+        }
+      }
+    },
+    {
+      "world": {
+        "client": "a"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi",
+        "client": "a",
+        "name": "car"
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 14,
+        "mac": "$mac",
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 14,
+        "ok": true
+      }
+    },
+    {
+      "world": {
+        "client": "serial"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 15,
+        "device": "left",
+        "command": "brake",
+        "args": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 15,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "forget",
+        "id": 16
+      }
+    },
+    {
+      "advance_ms": 100
+    },
+    {
+      "expect": {
+        "ev": "closed",
+        "client": "a"
+      }
+    },
+    {
+      "expect": {
+        "id": 16,
+        "ok": true,
+        "client": "serial",
+        "result": {
+          "name": "esp32",
+          "provisioned": false
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "status",
+        "id": 17
+      }
+    },
+    {
+      "expect": {
+        "id": 17,
+        "ok": true,
+        "result": {
+          "wifi": "off",
+          "provisioned": false
+        }
+      }
+    },
+    {
+      "world": {
+        "client": "b"
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed",
+        "client": "b"
+      }
+    }
+  ]
+}

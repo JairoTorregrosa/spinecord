@@ -1,0 +1,232 @@
+{
+  "name": "read-before-command",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 2,
+        "device": "left",
+        "channels": ["position_deg", "power_pct"]
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 3,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 180,
+          "speed_pct": 40
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 4,
+        "device": "left",
+        "channels": ["power_pct"]
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "position_deg",
+              "value": 0
+            },
+            {
+              "channel": "power_pct",
+              "value": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "power_pct",
+              "value": {
+                "min": 1,
+                "max": 100
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "advance_ms": 50
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 5,
+        "device": "left",
+        "channels": ["position_deg"]
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "position_deg",
+              "value": {
+                "min": 0,
+                "max": 36
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": {
+              "near": 180,
+              "tol": 18
+            }
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 6,
+        "device": "left"
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "position_deg",
+              "value": {
+                "near": 180,
+                "tol": 18
+              }
+            },
+            {
+              "channel": "speed_deg_s",
+              "value": 0
+            },
+            {
+              "channel": "stalled",
+              "value": false
+            },
+            {
+              "channel": "power_pct",
+              "value": 0
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    }
+  ]
+}

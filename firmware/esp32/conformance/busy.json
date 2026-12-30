@@ -1,0 +1,358 @@
+{
+  "name": "busy",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 2,
+        "device": "pair",
+        "command": "run_pair",
+        "args": {
+          "left_deg": 720,
+          "right_deg": 720,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "advance_ms": 300
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 3,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 90,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 4,
+        "device": "right",
+        "command": "run_time",
+        "args": {
+          "ms": 100,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 5,
+        "device": "left",
+        "command": "brake",
+        "args": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 6,
+        "device": "left",
+        "command": "reset_position",
+        "args": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 7,
+        "device": "pair",
+        "command": "brake",
+        "args": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 8,
+        "device": "pair",
+        "command": "rotate",
+        "args": {
+          "angle_deg": 90,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 8,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "abort",
+        "target": 2
+      }
+    },
+    {
+      "advance_ms": 300
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "reason": "preempted",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 9,
+        "device": "left",
+        "command": "run_time",
+        "args": {
+          "ms": 800,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 10,
+        "device": "right",
+        "command": "run_time",
+        "args": {
+          "ms": 400,
+          "speed_pct": -30
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 11,
+        "device": "pair",
+        "command": "run_pair",
+        "args": {
+          "left_deg": 90,
+          "right_deg": 90,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 11,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "expect": {
+        "id": 10,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": {
+              "min": -200,
+              "max": -60
+            }
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 9,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "degrees": {
+              "min": 180,
+              "max": 340
+            }
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 12,
+        "device": "right",
+        "command": "brake",
+        "args": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 12,
+        "ok": true,
+        "result": {
+          "reason": "completed",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {}
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,225 @@
+{
+  "name": "hello-again",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 2,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 2000,
+          "speed_pct": 40
+        }
+      }
+    },
+    {
+      "advance_ms": 400
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 3,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {}
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "reason": "preempted",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          }
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "devices": [
+            {
+              "name": "right",
+              "kind": "motor",
+              "resolution_deg": 18,
+              "signed": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 4,
+        "device": "left"
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": false,
+        "code": "unknown_device",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 5,
+        "device": "right",
+        "channels": ["position_deg"]
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "position_deg",
+              "value": 0
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 6,
+        "config": {}
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 7,
+        "device": "right"
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    }
+  ]
+}

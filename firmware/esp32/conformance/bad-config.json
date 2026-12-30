@@ -1,0 +1,1297 @@
+{
+  "name": "bad-config",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": {
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "bounds"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 2,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 0,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "bounds.max_speed_pct"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 3,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": "3000"
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "bounds.max_op_ms"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 4,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 5,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.motors"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 6,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                }
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.motors.left.rated_deg_s"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 7,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.motors.left.encoder"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 8,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20,
+                  "edges": 3
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 8,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.motors.left.encoder.edges"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 9,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 0
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 9,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.motors.left.encoder.counts_per_rev"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 10,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200,
+                "invert": 1
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 10,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.motors.left.invert"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 11,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200,
+                "gear": 48
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 11,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "gear"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 12,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "2nd": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 12,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.motors"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 13,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "pair": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 13,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "pair"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 14,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              },
+              "left": {
+                "type": "digital",
+                "pin": 4
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 14,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "left"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 15,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              },
+              "x": {
+                "type": "lidar"
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 15,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.sensors.x.type"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 16,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22,
+                "up": "x"
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 16,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.sensors.gyro.up"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 17,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            },
+            "battery": {
+              "pin": 36,
+              "ratio": 2
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 17,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "hardware.battery.low_v"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 18,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "front",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 18,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "pair.left"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 19,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "right",
+            "right": "right"
+          },
+          "heading": "gyro"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 19,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "pair"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 20,
+        "config": {
+          "bounds": {
+            "max_speed_pct": 60,
+            "max_op_ms": 3000
+          },
+          "hardware": {
+            "motors": {
+              "left": {
+                "in1": 25,
+                "in2": 26,
+                "encoder": {
+                  "pin": 34,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              },
+              "right": {
+                "in1": 27,
+                "in2": 33,
+                "encoder": {
+                  "pin": 35,
+                  "counts_per_rev": 20
+                },
+                "rated_deg_s": 1200
+              }
+            },
+            "sensors": {
+              "front": {
+                "type": "hc-sr04",
+                "trig": 23,
+                "echo": 32
+              },
+              "gyro": {
+                "type": "mpu6050",
+                "sda": 21,
+                "scl": 22
+              }
+            }
+          },
+          "pair": {
+            "left": "left",
+            "right": "right"
+          },
+          "heading": "front"
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 20,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "contains": "heading"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 21
+      }
+    },
+    {
+      "expect": {
+        "id": 21,
+        "ok": false,
+        "code": "misconfigured",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 22,
+        "device": "left"
+      }
+    },
+    {
+      "expect": {
+        "id": 22,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 23,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 23,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    }
+  ]
+}

@@ -1,0 +1,240 @@
+{
+  "name": "auth-first-line",
+  "transport": "tcp",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "advance_ms": 4900
+    },
+    {
+      "expect_nothing": true
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "expect": {
+        "id": null,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed"
+      }
+    },
+    {
+      "world": {
+        "client": "b"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 1,
+        "device": "left"
+      }
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed",
+        "client": "b"
+      }
+    },
+    {
+      "world": {
+        "client": "c"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "expect": {
+        "id": null,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed",
+        "client": "c"
+      }
+    },
+    {
+      "world": {
+        "client": "d"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "send_text": "hello"
+    },
+    {
+      "expect": {
+        "id": null,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed",
+        "client": "d"
+      }
+    },
+    {
+      "world": {
+        "client": "e"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "send": {
+        "op": "stop",
+        "id": 2
+      }
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed",
+        "client": "e"
+      }
+    },
+    {
+      "world": {
+        "client": "f"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 3,
+        "config": "$config",
+        "mac": "$mac"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    }
+  ]
+}

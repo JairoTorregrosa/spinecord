@@ -1,0 +1,294 @@
+{
+  "name": "bad-lines",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send_text": "hello"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": "[1,2]"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": "{\"op\":\"hb\""
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": "{\"op\":\"hb\"}}"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": "{'op':'hb'}"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": "{\"op\":\"hb\",}"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": "{\"op\":\"stop\",\"id\":01}"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": "12"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": "x",
+      "repeat": 2049
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": "x",
+      "repeat": 9000
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "send_text": " {\"\\u006fp\" : \"\\u0068i\"} "
+    },
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "device": "left"
+      }
+    },
+    {
+      "expect": {
+        "id": null,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "stop",
+        "id": -1
+      }
+    },
+    {
+      "expect": {
+        "id": null,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "stop",
+        "id": "7"
+      }
+    },
+    {
+      "expect": {
+        "id": null,
+        "ok": false,
+        "code": "invalid_argument",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "tick",
+        "id": 500
+      }
+    },
+    {
+      "expect": {
+        "id": 500,
+        "ok": false,
+        "code": "unsupported",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "id": 501
+      }
+    },
+    {
+      "expect": {
+        "id": 501,
+        "ok": false,
+        "code": "unsupported",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "stop",
+        "id": 9007199254740991
+      }
+    },
+    {
+      "advance_ms": 100
+    },
+    {
+      "expect": {
+        "id": 9007199254740991,
+        "ok": true,
+        "result": {
+          "motors_stopped": true
+        }
+      }
+    },
+    {
+      "advance_ms": 600
+    },
+    {
+      "send_text": "?"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "advance_ms": 600
+    },
+    {
+      "send_text": "?"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    },
+    {
+      "advance_ms": 600
+    },
+    {
+      "send_text": "?"
+    },
+    {
+      "expect": {
+        "ev": "bad_line"
+      }
+    }
+  ]
+}
