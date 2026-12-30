@@ -54,7 +54,7 @@ class Reader {
     return true;
   }
   bool integer(Ref parent, const char* where, const char* key, int lo, int hi, int* out) {
-    int64_t v;
+    int64_t v = 0;
     if (!j.isInteger(j.get(parent, key), lo, hi, &v))
       return fail("%s.%s: expected a whole number from %d to %d", where, key, lo, hi);
     *out = static_cast<int>(v);
@@ -69,7 +69,7 @@ class Reader {
 
   enum class Use { Input, PulledInput, Output, Bus, Analog };
   bool pin(Ref parent, const char* where, const char* key, Use use, uint8_t* out) {
-    int p;
+    int p = 0;
     if (!integer(parent, where, key, 0, kPins - 1, &p)) return false;
     if (kMissing & bit(p)) return fail("%s.%s: the ESP32 has no GPIO %d", where, key, p);
     if (kFlash & bit(p)) return fail("%s.%s: GPIO %d belongs to the flash memory", where, key, p);
@@ -121,7 +121,7 @@ class Reader {
     strcat(at, ".encoder");
     m.quadrature = j.get(e, "a") != Json::none || j.get(e, "b") != Json::none;
     if (!object(e, at, m.quadrature ? " a b counts_per_rev " : " pin counts_per_rev edges ")) return false;
-    int counts;
+    int counts = 0;
     if (!integer(e, at, "counts_per_rev", 1, 100000, &counts)) return false;
     int edges = 1;
     if (m.quadrature) {
