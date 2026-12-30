@@ -93,6 +93,8 @@ jobs:
     env:
       SHARD: ${{ matrix.shard }}
       AFFECTED_BASE: origin/${{ github.base_ref }}
+      # firmware/esp32 is tested on a build made here: without a C++ compiler that is a failure, not a skip
+      SPINECORD_REQUIRE_CXX: "1"
     steps:
       - uses: actions/checkout@v4
         with:

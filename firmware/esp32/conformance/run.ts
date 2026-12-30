@@ -35,7 +35,7 @@ export function mismatch(want: Json, got: Json | undefined, at = ""): string | n
   const where = at || "the line";
   const say = (expected: string) => `${where}: expected ${expected}, got ${JSON.stringify(got)}`;
   if (isObject(want)) {
-    const keys = Object.keys(want).toSorted().join(",");
+    const keys = Object.keys(want).sort().join(",");
     if (keys === "missing" && want.missing === true) return got === undefined ? null : say("no such field");
     if (keys === "any" && want.any === true) return got === undefined ? say("any value") : null;
     if (keys === "contains")
@@ -125,6 +125,6 @@ export async function runTranscript(peer: Peer, transcript: Transcript): Promise
 export function transcripts(): Transcript[] {
   return readdirSync(import.meta.dir)
     .filter((file) => file.endsWith(".json"))
-    .toSorted()
+    .sort()
     .map((file) => JSON.parse(readFileSync(join(import.meta.dir, file), "utf8")) as Transcript);
 }

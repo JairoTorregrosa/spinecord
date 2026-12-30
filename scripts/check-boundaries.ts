@@ -1,5 +1,5 @@
 // Cross-platform (macOS, Windows, Linux): `bun scripts/check-boundaries.ts`.
-// Fails if code under packages/ or apps/ references a specific use, or imports across the boundaries in
+// Fails if code under packages/, apps/ or firmware/ references a specific use, or imports across the boundaries in
 // ARCHITECTURE.md.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -17,7 +17,7 @@ const extra = existsSync(LOCAL)
       .filter((s) => s && !s.startsWith("#"))
   : [];
 const TERMS = new RegExp(["taller", "workshop", "facilitat", "\\bmesa\\b", "\\btable_id\\b", ...extra].join("|"), "i");
-const EXT = /\.(ts|tsx|js|mjs|cjs|json|jsonc|html|md|txt|sql|py|toml|yaml|yml)$/;
+const EXT = /\.(ts|tsx|js|mjs|cjs|json|jsonc|html|md|txt|sql|py|toml|yaml|yml|c|cpp|h|ini)$/;
 // The maps of the deployments (deployments/<name>/worlds/<map>.json): code names none of them in a string. Tests are
 // exempt: they load a deployment's files to check them (a generic test iterates over the folder instead).
 const DEPLOYMENTS = join(root, "deployments");
@@ -36,9 +36,9 @@ const MAP_LITERAL = MAPS.length
   ? new RegExp(`["'\`/](${[...new Set(MAPS)].map(escape).join("|")})(\\.json)?["'\`]`)
   : null;
 const isTest = (rel: string) => /\.test\.tsx?$/.test(rel) || /(^|\/)test\//.test(rel);
-const KINDS = ["packages", "apps"] as const;
-// unit → units it must not import (ARCHITECTURE.md dependency direction). A unit is `packages/<name>` or
-// `apps/<name>`. No package imports an app, whatever this table says.
+const KINDS = ["packages", "apps", "firmware"] as const;
+// unit → units it must not import (ARCHITECTURE.md dependency direction). A unit is `packages/<name>`, `apps/<name>`
+// or `firmware/<board>`. No package imports an app and firmware imports no other unit, whatever this table says.
 const FORBIDDEN: Record<string, string[]> = {
   "packages/protocol": ["driver-ev3", "driver-ev3dev", "sim-world", "sim-ev3", "runtime", "page-hub"].map(
     (p) => `packages/${p}`,
@@ -78,7 +78,7 @@ const FORBIDDEN: Record<string, string[]> = {
 
 function* walk(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name === "dist") continue;
+    if (name === "node_modules" || name === "dist" || name === "build" || name === ".pio") continue;
     const p = join(dir, name);
     if (statSync(p).isDirectory()) yield* walk(p);
     else if (EXT.test(name)) yield p;
@@ -135,6 +135,8 @@ for (const unit of units) {
           !rel.endsWith(".test.ts")
         )
           problems.push(`${rel}:${i + 1}: apps/twin-view reads packages/lego-parts only in src/lego.ts (${spec})`);
+        else if (unit.startsWith("firmware/"))
+          problems.push(`${rel}:${i + 1}: ${unit} must not import ${to} (${spec})`);
         else if (unit.startsWith("packages/") && kind === "apps")
           problems.push(`${rel}:${i + 1}: ${unit} must not import an app (${spec})`);
         else if (FORBIDDEN[unit]?.includes(to))
