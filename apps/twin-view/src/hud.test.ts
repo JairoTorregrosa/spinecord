@@ -70,6 +70,9 @@ test("a car: distance ahead, heading, wheel degrees and speed, by the names of i
 test("the speed is the middle of the robot's: none while it turns on the spot, below 0 in reverse", () => {
   expect(speedCmS(car, carState(30, -30))).toBe(0);
   expect(speedCmS(car, carState(-15, -15))).toBeCloseTo(-10.21, 2);
+  // motors mounted the other way round: its wheels count down as it goes ahead
+  const flipped = { ...car, drivetrain: { ...car.drivetrain!, forward_sign: -1 as const } };
+  expect(speedCmS(flipped, carState(-15, -15))).toBeCloseTo(10.21, 2);
   expect(speedCmS({ ...car, drivetrain: null }, carState(30, 30))).toBeNull();
 });
 test("an EV3: its ports as printed, an empty one too, its screen, and no speed row", () => {
