@@ -182,7 +182,7 @@ class Plant implements Provider {
     return { motors_stopped: true };
   }
 }
-function car(o: PlantOptions = {}, heading = true) {
+function car(o: PlantOptions = {}, heading = true, max_command_ms = 30000) {
   const clock = new FakeClock();
   const plant = new Plant(clock, o);
   const rt = createRuntime({
@@ -192,7 +192,7 @@ function car(o: PlantOptions = {}, heading = true) {
       id: "car",
       roles: {},
       notes: [],
-      limits: { max_speed_pct: 100, max_command_ms: 30000, max_program_ms: 60000, max_loop_ms: 30000 },
+      limits: { max_speed_pct: 100, max_command_ms, max_program_ms: 60000, max_loop_ms: 30000 },
       drivetrain: {
         type: "differential",
         pair_device: "car.pair",
@@ -247,6 +247,29 @@ describe("wheels that differ, 18 degrees per count", () => {
             expect(d.problem).toContain(`${jam ? "right_deg" : "left_deg"} turned 0 of the`);
             expect(d.ms).toBeLessThan(2000);
           }
+  });
+
+  test("a held wheel that the time runs out on is named too: by a move, by run_pair and by a program", async () => {
+    const pair = { device: "car.pair", command: "run_pair", args: { left_deg: 3600, right_deg: 3600, speed_pct: 30 } };
+    for (const jam of [0, 1] as const)
+      for (const count of [COUNT, 1])
+        for (const [tool, args, ms] of [
+          ["drive", { distance_cm: 150, speed_pct: 30 }, 400],
+          ["command_device", pair, 3000],
+        ] as const) {
+          const s = car({ jam, mute: true, count }, true, ms);
+          const why = `${jam ? "right_deg" : "left_deg"} counted nothing`;
+          const d = await s.call(tool, args);
+          expect(d.reason).toBe("timeout");
+          expect(d.problem).toContain(why);
+          expect(d.problem).not.toContain(jam ? "left_deg" : "right_deg");
+          const p = await s.call("run_program", { body: { call: { tool, args } } });
+          expect(p.steps[0]).toMatchObject({ reason: "timeout", problem: d.problem });
+        }
+    // a move that is only too long has no problem
+    const free = await car({}, true, 1000).call("drive", { distance_cm: 150, speed_pct: 30 });
+    expect(free.reason).toBe("timeout");
+    expect(free.problem).toBeUndefined();
   });
 
   test("a held wheel on a device that says nothing: stalled after one operation, whether it holds the heading or not", async () => {
