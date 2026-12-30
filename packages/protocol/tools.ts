@@ -126,7 +126,7 @@ const CATALOG: Omit<ToolDef, "output">[] = [
     title: "Describe device",
     annotations: ro,
     description:
-      "Returns one device's full spec: every channel (name, type number|boolean|string|vector|image, unit, range, max_rate_hz, accuracy note, noise, active, null_when_absent, pushed) and every command (name, description, JSON Schema of params, bound kind degrees|ms|instant and its max, whether it moves, drives {arg, max_hold_ms} when a loop of run_loop can refresh it). Use it before command_device on a device you have not used, and to discover what an attached device can do.",
+      "Returns one device's full spec: every channel (name, type number|boolean|string|vector|image, unit, range, max_rate_hz, accuracy note, noise, resolution, active, null_when_absent, pushed) and every command (name, description, JSON Schema of params, bound kind degrees|ms|instant and its max, whether it moves, drives {arg, max_hold_ms} when a loop of run_loop can refresh it). Use it before command_device on a device you have not used, and to discover what an attached device can do.",
     input: {
       type: "object",
       properties: {
@@ -223,7 +223,7 @@ const CATALOG: Omit<ToolDef, "output">[] = [
     title: "Drive straight",
     annotations: act,
     description:
-      "Drives straight by distance_cm (negative = backwards) using the robot's drivetrain, then brakes. Returns {requested:{distance_cm, speed_pct}, applied (the request after clamping), measured:{distance_cm, heading_change_deg, source, left_deg, right_deg}, clamped, clamps, reason, ms}; reason ∈ completed | condition_met | clamped | stalled | preempted | timeout. completed = the whole distance was driven, also when clamped is true because only the speed was cut (clamps lists each cut argument); reason clamped = distance_cm itself was cut to max_drive_cm and that shorter distance was driven. A nonzero distance under the drivetrain's smallest move (one degree of wheel rotation; either sign) sends nothing and answers ok with reason completed, measured of about 0, applied.distance_cm 0 and `note`, a sentence that names the minimum: a computed correction that small needs no check of its own. 0 is no motion, without a note. With `until`, stops early when the condition becomes true (reason condition_met) and distance_cm is then the maximum. data.readings then holds the readings that met the condition: use them, since a read made after the stop can sit on the other side of the threshold by the noise of the sensor (approx in describe_device). A condition channel that returns no value fails the call with condition_unreadable: the move was braked and error.measured holds what it had done. Measured values come from wheel encoders, not the request. Requires: online, idle (one moving call at a time, else busy), a drivetrain (else unsupported, with next naming describe_robot and command_device). Clamped to the drivetrain's max_drive_cm.",
+      "Drives straight by distance_cm (negative = backwards) using the robot's drivetrain, then brakes. Returns {requested:{distance_cm, speed_pct}, applied (the request after clamping), measured:{distance_cm, heading_change_deg, source, left_deg, right_deg}, clamped, clamps, reason, ms}; reason ∈ completed | condition_met | clamped | stalled | preempted | timeout. completed = the whole distance was driven, also when clamped is true because only the speed was cut (clamps lists each cut argument); reason clamped = distance_cm itself was cut to max_drive_cm and that shorter distance was driven. A nonzero distance under the drivetrain's smallest move (one degree of wheel rotation, or the `resolution` describe_device gives for its wheel channels when that is coarser; either sign) sends nothing and answers ok with reason completed, measured of about 0, applied.distance_cm 0 and `note`, a sentence that names the minimum: a computed correction that small needs no check of its own. 0 is no motion, without a note. With `until`, stops early when the condition becomes true (reason condition_met) and distance_cm is then the maximum. data.readings then holds the readings that met the condition: use them, since a read made after the stop can sit on the other side of the threshold by the noise of the sensor (approx in describe_device). A condition channel that returns no value fails the call with condition_unreadable: the move was braked and error.measured holds what it had done. Measured values come from wheel encoders, not the request. Requires: online, idle (one moving call at a time, else busy), a drivetrain (else unsupported, with next naming describe_robot and command_device). Clamped to the drivetrain's max_drive_cm.",
     input: {
       type: "object",
       properties: {
@@ -635,6 +635,11 @@ const channelSpec = obj({
     type: "number",
     description:
       "How far two readings of an unchanged scene can lie apart, in the channel's unit. A condition's op changed needs a larger difference, in 2 polls in a row. Absent → every difference is a change.",
+  },
+  resolution: {
+    type: "number",
+    description:
+      "The smallest change the channel can show, in its unit: a smaller one reads as no change. Absent → finer than a move depends on.",
   },
   mode_group: str,
   active: { type: "boolean", description: "false → reading it needs a mode switch: name it in channels." },

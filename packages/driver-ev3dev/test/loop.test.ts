@@ -485,13 +485,18 @@ describe("the bridge runs a loop", () => {
       bridge.proc.kill("SIGCONT");
       // its first look at the time ends the loop: the tick is late; no run command is written again, and no power
       const seen = new Set<string>();
-      const watch = setInterval(() => seen.add(`${commandOf(brick)} ${brick.motorLine(0, "duty_cycle_sp")}`), 2);
+      const watch = setInterval(() => {
+        const [command, power] = [commandOf(brick), brick.motorLine(0, "duty_cycle_sp")];
+        // an empty one is a file the bridge has just truncated to write it; a sysfs attribute has no such moment
+        if (command && power) seen.add(`${command} ${power}`);
+      }, 2);
       expect(await bridge.next((l) => l.ev === "loop_end" && l.loop === a.id, 5000)).toMatchObject({
         reason: "overrun",
       });
       await sleep(200);
       clearInterval(watch);
-      expect([...seen].every((s) => s === `stop ${duty}` || s === "stop 0")).toBe(true);
+      expect([...seen].filter((s) => s !== `stop ${duty}` && s !== "stop 0")).toEqual([]);
+      expect(seen.size).toBeGreaterThan(0);
       expect(commandOf(brick)).toBe("stop");
     },
     30_000,

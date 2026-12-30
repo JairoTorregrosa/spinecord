@@ -54,9 +54,18 @@ export const LINK_MIN_SAMPLES = 3;
 // A device re-scan that failed is tried again after this long, doubling after every failure up to the max.
 export const SCAN_RETRY_MS = 250;
 export const SCAN_RETRY_MAX_MS = 5000;
-// CONTRACT §4: drive, turn and arc refuse a target under this much rotation of the leading wheel. Wheel
-// encoders count whole degrees, so a smaller move can be neither commanded nor measured.
+// CONTRACT §4: drive, turn and arc refuse a target under this much rotation of the leading wheel, or under the
+// `resolution` its wheel channels declare when that is coarser: a smaller move can be neither commanded nor measured.
 export const MIN_WHEEL_DEG = 1;
+// CONTRACT §4, Coarse encoders: a pair that shows no count for as long as one takes at this speed, in degrees per
+// second, stands still.
+export const SLOWEST_WHEEL_DEG_S = 6;
+// CONTRACT §4: a turn by the heading that ends farther than this many degrees from its target, and than a tenth of
+// it, did not make the turn, whatever the device says.
+export const TURN_OFF_DEG = 5;
+// CONTRACT §4, Every wheel: how far a wheel with a fine encoder may stay behind in a move that is done, in degrees (or
+// a tenth of its way when that is more). A coarse one may miss one count.
+export const WHEEL_SHORT_DEG = 15;
 const ROBOT_TOOLS: readonly RobotTool[] = [
   "describe_robot",
   "describe_device",
@@ -73,6 +82,8 @@ const ROBOT_TOOLS: readonly RobotTool[] = [
 ];
 
 type HeadingRead = { angle?: number; error?: string };
+/** The wheels and the heading at one moment of a drivetrain move. */
+type MoveReading = { enc: { l: number; r: number }; g: HeadingRead };
 
 export function rerr(code: ErrorCode, message: string): RuntimeError {
   return new RuntimeError(code, message, RETRYABLE.includes(code));
@@ -162,14 +173,20 @@ interface Track {
   mark(): Promise<number>;
   // After that operation ended with `measured`: the fraction done now, the fraction its reading showed when
   // it started, and the part that happened between operations (coasting on, or creeping after a brake),
-  // which no operation's `measured` shows.
-  done(measured: Record<string, Value> | undefined): Promise<{ f: number; start: number; drift: number }>;
+  // which no operation's `measured` shows. `blocked` says which part of the device stands still while the rest goes on.
+  done(
+    measured: Record<string, Value> | undefined,
+  ): Promise<{ f: number; start: number; drift: number; blocked?: string }>;
   // A reading of its own, with nothing running: the fraction done.
   settle(): Promise<number>;
 }
 const MAX_STEPS = 500;
 const round1 = (x: number) => Math.round(x * 10) / 10;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const WHEELS = ["left_deg", "right_deg", "position_deg"]; // the channels that read an encoder (CONTRACT §2.3)
+/** The coarsest `resolution` the named channels of a device declare; 0 when none declares one. */
+const resolutionOf = (d: DeviceSpec, names: string[]): number =>
+  Math.max(0, ...d.channels.filter((c) => names.includes(c.name)).map((c) => c.resolution ?? 0));
 /** The clamp of one argument, or none when it was sent as asked. */
 const cut = (arg: string, requested: number, applied: number, target: boolean): Clamp[] =>
   requested === applied ? [] : [{ arg, requested, applied, target }];
@@ -319,6 +336,21 @@ class RuntimeImpl implements LocalRuntime {
           throw rerr(
             "misconfigured",
             `motor_pair ${d.id} has no brake{} command; the runtime needs it to end a move after coasting chunks (provider ${p.id})`,
+          );
+        // The turn it makes is bounded by time alone: what a longer one still lacks is sent as another operation.
+        const rotate = d.kind === "motor_pair" ? d.commands.find((c) => c.name === "rotate") : undefined;
+        if (rotate && (rotate.bound.kind !== "ms" || rotate.bound.params?.length))
+          throw rerr(
+            "misconfigured",
+            `motor_pair ${d.id}: the bound of its rotate{} command must be of kind ms without params, got ${JSON.stringify(rotate.bound)} (provider ${p.id})`,
+          );
+        // Such an encoder shows too little of 250 ms of motion to size the next operation by (CONTRACT §4).
+        const blind =
+          resolutionOf(d, WHEELS) > MIN_WHEEL_DEG && d.commands.find((c) => c.moves && c.bound.kind === "degrees");
+        if (blind)
+          throw rerr(
+            "misconfigured",
+            `${d.id}: its encoder shows steps of ${resolutionOf(d, WHEELS)} degrees, so its ${blind.name}{} command must declare a bound of kind ms, got ${JSON.stringify(blind.bound)} (provider ${p.id})`,
           );
         if (next.has(d.id)) throw rerr("misconfigured", `device id "${d.id}" is announced twice (provider ${p.id})`);
         const roles = new Set(d.roles ?? []);
@@ -596,7 +628,8 @@ class RuntimeImpl implements LocalRuntime {
     return { asked, speed, clamps: cut("speed_pct", asked, speed, false) };
   }
 
-  // The smallest move of a drivetrain (CONTRACT §4): MIN_WHEEL_DEG of rotation of its leading wheel. A nonzero
+  // The smallest move of a drivetrain (CONTRACT §4): MIN_WHEEL_DEG of rotation of its leading wheel, or one count
+  // of a coarser encoder. A nonzero
   // target under it is answered as done with nothing sent, and the result carries the note returned here: a
   // script that computes a correction (turn(90 - measured)) gets an answer it can go on from. A target of
   // exactly 0 asks for no motion and has no note.
@@ -607,14 +640,16 @@ class RuntimeImpl implements LocalRuntime {
     unit: string,
     leadDeg: number,
     perDeg: number, // units of `field` per degree of the leading wheel
+    pair: Entry,
   ): string | undefined {
-    if (leadDeg === 0 || Math.abs(leadDeg) >= MIN_WHEEL_DEG) return undefined;
-    const min = Math.ceil(MIN_WHEEL_DEG * perDeg * 100) / 100;
-    return `${tool}: ${field} ${asked} is below the smallest move of this drivetrain, ${min} ${unit} (${MIN_WHEEL_DEG} degree of wheel rotation, the step its wheels are measured in): nothing was sent and nothing moved.`;
+    const step = Math.max(MIN_WHEEL_DEG, resolutionOf(pair.spec, WHEELS));
+    if (leadDeg === 0 || Math.abs(leadDeg) >= step) return undefined;
+    const min = Math.ceil(step * perDeg * 100) / 100;
+    return `${tool}: ${field} ${asked} is below the smallest move of this drivetrain, ${min} ${unit} (${round1(step)} degree${step === 1 ? "" : "s"} of wheel rotation, the step its wheels are measured in): nothing was sent and nothing moved.`;
   }
 
   private planDrive(a: Args): Run {
-    const { dt } = this.drivetrain("drive");
+    const { dt, pair } = this.drivetrain("drive");
     const asked = a.distance_cm as number;
     const dist = Math.sign(asked) * Math.min(Math.abs(asked), dt.max_drive_cm);
     const sp = this.speed(a);
@@ -626,6 +661,7 @@ class RuntimeImpl implements LocalRuntime {
       "cm",
       wheel,
       (Math.PI * dt.wheel_diameter_cm) / 360,
+      pair,
     );
     const until = a.until === undefined ? undefined : compileCondition(a.until, this.resolver, "until");
     return moving((signal) =>
@@ -645,33 +681,394 @@ class RuntimeImpl implements LocalRuntime {
   }
 
   private planTurn(a: Args): Run {
-    const { dt } = this.drivetrain("turn");
+    const { dt, pair } = this.drivetrain("turn");
     const asked = a.angle_deg as number;
     const angle = Math.sign(asked) * Math.min(Math.abs(asked), dt.max_turn_deg);
     const sp = this.speed(a);
     const w = (dt.forward_sign * angle * dt.axle_track_cm) / dt.wheel_diameter_cm; // positive angle = counter-clockwise: right wheel forward
-    const note = this.underSmallestStep("turn", "angle_deg", asked, "deg", w, dt.wheel_diameter_cm / dt.axle_track_cm);
+    const perDeg = dt.wheel_diameter_cm / dt.axle_track_cm;
+    const note = this.underSmallestStep("turn", "angle_deg", asked, "deg", w, perDeg, pair);
     const until = a.until === undefined ? undefined : compileCondition(a.until, this.resolver, "until");
-    return moving((signal) =>
+    const requested = { angle_deg: asked, speed_pct: sp.asked };
+    const clamps = [...cut("angle_deg", asked, angle, true), ...sp.clamps];
+    const wheels = (signal: AbortSignal, small: string | undefined) =>
       this.move(
         "turn",
-        { angle_deg: asked, speed_pct: sp.asked },
-        { angle_deg: note ? 0 : angle, speed_pct: sp.speed },
-        [...cut("angle_deg", asked, angle, true), ...sp.clamps],
-        note ? 0 : -w,
-        note ? 0 : w,
+        requested,
+        { angle_deg: small ? 0 : angle, speed_pct: sp.speed },
+        clamps,
+        small ? 0 : -w,
+        small ? 0 : w,
         sp.speed,
         until,
         signal,
-        note,
-      ),
+        small,
+      );
+    // CONTRACT §4, Turning by the heading: the pair's own rotate, when the heading it turns by is the drivetrain's.
+    const rotate = pair.spec.commands.find((c) => c.name === "rotate");
+    const heading = this.heading(dt);
+    if (!rotate || !heading || "error" in heading || heading.entry.provider !== pair.provider)
+      return moving((signal) => wheels(signal, note));
+    const shows = resolutionOf(heading.entry.spec, [heading.channel]);
+    const smallest = Math.max(MIN_WHEEL_DEG * perDeg, shows);
+    if (Math.abs(angle) < smallest) {
+      const why =
+        shows > MIN_WHEEL_DEG * perDeg
+          ? `the step of its heading channel ${heading.entry.spec.id}.${heading.channel}`
+          : `what ${MIN_WHEEL_DEG} degree of wheel rotation turns`;
+      const min = Math.ceil(smallest * 100) / 100;
+      return moving((signal) =>
+        wheels(
+          signal,
+          angle === 0
+            ? undefined
+            : `turn: angle_deg ${asked} is below the smallest move of this drivetrain, ${min} deg (${why}): nothing was sent and nothing moved.`,
+        ),
+      );
+    }
+    return moving(
+      async (signal) =>
+        (await this.turnByHeading({
+          dt,
+          pair,
+          rotate,
+          heading,
+          angle,
+          smallest,
+          speed: sp.speed,
+          until,
+          signal,
+          report: { requested, applied: { angle_deg: angle, speed_pct: sp.speed } },
+          clamps,
+        })) ?? wheels(signal, note),
     );
+  }
+
+  // A move the device closes by itself, watched (CONTRACT §4, Whole operations): each operation is sent all that is
+  // missing, and only the device's own time bound splits the move. `next` gives the arguments of the next operation,
+  // or how the move ended when nothing is missing; `judge` sees each operation after `look` read the pair with
+  // nothing running, and gives a reason when the move ends there.
+  private async whole(o: {
+    pair: Entry;
+    cmd: CommandSpec;
+    until: CompiledCondition | undefined;
+    signal: AbortSignal;
+    t0: number;
+    next(): Record<string, Value> | StopReason;
+    look(): Promise<unknown>;
+    judge(res: CommandResult, ran: number, ops: number): StopReason | undefined | Promise<StopReason | undefined>;
+    measured(): Record<string, Value>;
+    /** The error to throw when an operation, or the reading after it, failed. */
+    broken(error: unknown, ops: number): Promise<unknown>;
+  }): Promise<{ reason: StopReason; clamped: boolean; ops: number; readings?: Reading[] }> {
+    const { pair, signal } = o;
+    let flying: AbortController | undefined;
+    let ops = 0;
+    let clamped = false;
+    const mon = o.until && this.monitor(o.until, () => flying?.abort(), signal);
+    // The watch's verdict; what it could not read ends the move with what was measured.
+    const met = async (poll: () => Promise<boolean> | boolean | undefined): Promise<boolean> => {
+      try {
+        return (await poll()) ?? false;
+      } catch (error) {
+        if (ops === 0)
+          await o.look().catch(() => {
+            throw error; // the pair cannot be read either: the watch's error stands
+          });
+        throw this.endedMove(error, o.measured(), ops);
+      }
+    };
+    try {
+      let reason: StopReason | undefined = (await met(() => mon?.first)) ? "condition_met" : undefined;
+      while (!reason) {
+        const budgetMs = o.t0 + this.prof.limits.max_command_ms - this.clock.now();
+        if (signal.aborted) reason = "preempted";
+        else if (budgetMs <= 0) reason = "timeout";
+        if (reason) break;
+        const args = o.next();
+        if (typeof args === "string") {
+          reason = args;
+          break;
+        }
+        const op = new AbortController();
+        const settled = new AbortController();
+        const preempt = () => op.abort();
+        signal.addEventListener("abort", preempt, { once: true });
+        let spent = false;
+        void this.clock.sleep(budgetMs, settled.signal).then(async () => {
+          await this.clock.sleep(0, settled.signal); // a device that ends by itself at this very instant wins the tie
+          if (settled.signal.aborted || op.signal.aborted) return;
+          spent = true;
+          op.abort();
+        });
+        let res: CommandResult;
+        const sent = this.clock.now();
+        let ran = 0;
+        flying = op;
+        ops++;
+        this.movesSent++;
+        try {
+          res = await pair.provider.command(pair.spec.id, o.cmd.name, args, op.signal);
+          // the link's round trip is no motion: an operation lasts its bound at most
+          ran = Math.min(this.clock.now() - sent, o.cmd.bound.max);
+          flying = undefined;
+          await o.look();
+        } catch (error) {
+          throw await o.broken(error, ops);
+        } finally {
+          flying = undefined;
+          settled.abort();
+          signal.removeEventListener("abort", preempt);
+        }
+        clamped ||= res.clamped;
+        if (signal.aborted) reason = "preempted";
+        else if (await met(() => mon?.state())) reason = "condition_met";
+        else if (spent) reason = "timeout";
+        else if (res.reason === "preempted") reason = "preempted";
+        else reason = await o.judge(res, ran, ops);
+        if (!reason && (await met(() => mon?.fresh()))) reason = "condition_met";
+      }
+      const readings = reason === "condition_met" ? mon?.readings() : undefined;
+      return { reason, clamped, ops, ...(readings ? { readings } : {}) };
+    } finally {
+      mon?.stop();
+    }
+  }
+
+  private wholeResult(
+    report: { requested: Record<string, Value>; applied: Record<string, Value> },
+    measured: Record<string, Value>,
+    clamps: Clamp[],
+    run: { reason: StopReason; clamped: boolean; ops: number; readings?: Reading[] },
+    problem: string | undefined,
+    t0: number,
+  ): RuntimeResult {
+    return {
+      data: {
+        ...report,
+        measured,
+        ...clampFields(run.reason, clamps, run.clamped),
+        ...(run.readings ? { readings: run.readings } : {}),
+        ...(problem ? { problem } : {}),
+        chunks: run.ops,
+        ms: Math.round(this.clock.now() - t0),
+      },
+    };
+  }
+
+  // A turn the device closes on its own heading sensor (CONTRACT §4, Turning by the heading). What is missing always
+  // comes from the heading channel, read with nothing running. Resolves to undefined when the channel gives no
+  // number before anything was sent: the wheels then make the turn, and say why.
+  private async turnByHeading(o: {
+    dt: Drivetrain;
+    pair: Entry;
+    rotate: CommandSpec;
+    heading: { entry: Entry; channel: string };
+    angle: number;
+    smallest: number;
+    speed: number;
+    until: CompiledCondition | undefined;
+    signal: AbortSignal;
+    report: { requested: Record<string, Value>; applied: Record<string, Value> };
+    clamps: Clamp[];
+  }): Promise<RuntimeResult | undefined> {
+    const { pair, heading } = o;
+    const t0 = this.clock.now();
+    const start = await this.lookAt(pair, heading);
+    if (start.g.angle === undefined) return undefined;
+    const h0 = start.g.angle;
+    let at = start;
+    const look = async () => void (at = await this.lookAt(pair, heading));
+    const measured = () => this.moveMeasured(o.dt, start, at, heading);
+    const dir = Math.sign(o.angle);
+    const target = Math.abs(o.angle);
+    const far = Math.max(TURN_OFF_DEG, 0.1 * target, o.smallest);
+    let asked = target; // by the latest operation
+    let missing = target;
+    let noProgress = 0;
+    let problem: string | undefined;
+    // Whether the turn that ended by itself is the one that was asked.
+    const verdict = (): StopReason => {
+      if (Math.abs(missing) <= far) return "completed";
+      problem = `the turn ended with the heading ${round1(target - missing)} degrees along the ${round1(target)} asked, more than ${round1(far)} off: check the heading sensor ${heading.entry.spec.id} and what the robot turns on.`;
+      return "stalled";
+    };
+    const run = await this.whole({
+      pair,
+      cmd: o.rotate,
+      until: o.until,
+      signal: o.signal,
+      t0,
+      look,
+      measured,
+      next: () => {
+        asked = missing;
+        return { angle_deg: (dir * Math.round(asked * 100)) / 100, speed_pct: o.speed };
+      },
+      judge: async (res, _ran, ops) => {
+        const now = at.g.angle;
+        if (now === undefined) {
+          if (res.reason === "stalled") return "stalled";
+          const error = rerr(
+            "device_offline",
+            `${at.g.error}, so where the turn ended is not known, and a turn that began on the heading is never judged or continued by the wheels.`,
+          );
+          throw await this.brokenTurn(error, pair, ops, async () => measured());
+        }
+        missing = target - dir * (now - h0);
+        const gained = asked - missing;
+        if (gained < -3) {
+          problem = `reversed: operation ${ops} asked rotate angle_deg ${round1(dir * asked)} but ${heading.entry.spec.id}.${heading.channel} moved ${round1(dir * gained)} (opposite direction). The turn was stopped and braked; check how the heading sensor and the motors are mounted.`;
+          return "stalled";
+        }
+        if (res.reason === "stalled") return "stalled";
+        if (res.reason !== "timeout" || missing < o.smallest) return verdict();
+        noProgress = gained < Math.min(1, 0.1 * asked) ? noProgress + 1 : 0;
+        return noProgress >= 3 ? "stalled" : undefined;
+      },
+      broken: (error, ops) =>
+        this.brokenTurn(error, pair, ops, async () => {
+          await look();
+          return measured();
+        }),
+    });
+    return this.wholeResult(o.report, measured(), o.clamps, run, problem, t0);
+  }
+
+  // drive, turn and arc on a pair with a coarse encoder (CONTRACT §4, Coarse encoders). Each operation is sent, in
+  // whole counts, what every wheel is still missing by its own readings; the device keeps the two in step.
+  private async moveInCounts(o: {
+    dt: Drivetrain;
+    pair: Entry;
+    cmd: CommandSpec;
+    left: number; // wheel degrees, forward_sign applied
+    right: number;
+    speed: number;
+    until: CompiledCondition | undefined;
+    signal: AbortSignal;
+    report: { requested: Record<string, Value>; applied: Record<string, Value> };
+    clamps: Clamp[];
+    note: string | undefined;
+  }): Promise<RuntimeResult> {
+    const { dt, pair } = o;
+    const t0 = this.clock.now();
+    const declared = this.heading(dt);
+    const gyro = declared && "entry" in declared ? declared : undefined;
+    const count = resolutionOf(pair.spec, WHEELS);
+    const counts = (deg: number) => Math.round(deg / count);
+    const target = { l: counts(o.left), r: counts(o.right) }; // everything below is in counts, except headings
+    const sides = (["l", "r"] as const).filter((k) => target[k] !== 0);
+    const name = { l: "left_deg", r: "right_deg" };
+    let first: Promise<MoveReading> | undefined;
+    let start: MoveReading | undefined;
+    let at: MoveReading | undefined; // read with nothing running since the latest operation
+    const look = async () => {
+      first ??= this.lookAt(pair, gyro);
+      start = await first;
+      at = await this.lookAt(pair, gyro);
+    };
+    const measured = () => this.moveMeasured(dt, start!, at!, declared);
+    /** Counts done along the target, by the readings. */
+    const done = (k: "l" | "r") => (at ? counts(at.enc[k] - start!.enc[k]) * Math.sign(target[k]) : 0);
+    const missing = (k: "l" | "r") => Math.abs(target[k]) - done(k);
+    // Heading change, in degrees, that a difference between the wheels makes where nothing slips.
+    const perCount = (dt.forward_sign * count * dt.wheel_diameter_cm) / (2 * dt.axle_track_cm);
+    const turned = () =>
+      at?.g.angle === undefined || start?.g.angle === undefined ? undefined : at.g.angle - start.g.angle;
+    const brake: Record<string, Value> = "brake" in o.cmd.params.properties ? { brake: true } : {};
+    let problem: string | undefined;
+    const lags = (k: "l" | "r") =>
+      `${name[k]} turned ${done(k) * count} of the ${Math.abs(target[k]) * count} degrees asked`;
+    const verdict = (): StopReason => {
+      problem = this.unfinished(dt, start!, at!, { l: target.l * count, r: target.r * count }, () => count);
+      return problem ? "stalled" : "completed";
+    };
+    let asked = { l: 0, r: 0 }; // by the latest operation, signed
+    let before = { l: 0, r: 0 }; // done when it was sent
+    let still = 0; // ms the latest operations lasted without a count from either wheel
+    const owed = { l: 0, r: 0 }; // counts each wheel should have shown beside the other since its last one
+    const run = await this.whole({
+      pair,
+      cmd: o.cmd,
+      until: o.until,
+      signal: o.signal,
+      t0,
+      look,
+      measured,
+      next: () => {
+        // sent together with the first operation: the pair serves it before that operation starts (CONTRACT §4)
+        if (sides.length && !first) (first = this.lookAt(pair, gyro)).catch(() => {});
+        let rest = { l: Math.max(0, missing("l")), r: Math.max(0, missing("r")) };
+        // Wheels sent the same way whose counts differ while the heading did not follow the difference: the device
+        // holds the heading, and evening the counts out would turn the robot. The mean of the two is the distance.
+        const h = turned();
+        const split = (done("r") - done("l")) * Math.sign(target.l) * perCount;
+        if (target.l === target.r && split && h !== undefined && Math.abs(h) < Math.abs(h - split)) {
+          const mean = Math.max(0, Math.round((missing("l") + missing("r")) / 2));
+          rest = { l: mean, r: mean };
+        }
+        if (!sides.some((k) => rest[k])) return at ? verdict() : "completed";
+        asked = { l: rest.l * Math.sign(target.l), r: rest.r * Math.sign(target.r) };
+        before = { l: done("l"), r: done("r") };
+        return { left_deg: asked.l * count, right_deg: asked.r * count, speed_pct: o.speed, ...brake };
+      },
+      judge: (res, ran, ops) => {
+        const sent = sides.filter((k) => asked[k]);
+        const gained = { l: done("l") - before.l, r: done("r") - before.r };
+        // one count backwards is an edge of the encoder, two are a reversal
+        const back = sent.find((k) => gained[k] <= -2);
+        if (back) {
+          problem = `reversed: operation ${ops} asked ${o.cmd.name} ${name[back]} ${asked[back] * count} but ${pair.spec.id} moved ${gained[back] * Math.sign(target[back]) * count} (opposite direction). The move was stopped and braked; check the driver and how the motors are mounted (drivetrain.forward_sign).`;
+          return "stalled";
+        }
+        const [a, b] = sent.map((k) => gained[k] / Math.abs(asked[k])) as [number, number?];
+        const behind = b === undefined || a === b ? undefined : sent[a < b ? 0 : 1]!;
+        if (res.reason === "stalled") {
+          if (behind && missing(behind) > 1) problem = `${lags(behind)}: that wheel is blocked.`;
+          return "stalled";
+        }
+        if (res.reason !== "timeout") return verdict();
+        still = sent.some((k) => gained[k] > 0) ? 0 : still + ran;
+        for (const k of sent) {
+          const other = k === "l" ? "r" : "l";
+          const share = asked[other] ? (gained[other] * Math.abs(asked[k])) / Math.abs(asked[other]) : 0;
+          owed[k] = gained[k] > 0 ? 0 : owed[k] + Math.max(0, share);
+          if (owed[k] < 3) continue;
+          problem = `${lags(k)} while the other wheel went on: that wheel is blocked. The pair was braked.`;
+          return "stalled";
+        }
+        return still >= (1000 * count) / SLOWEST_WHEEL_DEG_S ? "stalled" : undefined;
+      },
+      broken: async (error) => error,
+    });
+    if (!at) await look(); // nothing was sent
+    const result = this.wholeResult(o.report, measured(), o.clamps, run, problem, t0);
+    if (o.note) result.data = { ...(result.data as object), note: o.note };
+    return result;
+  }
+
+  // The error of a turn that could not go on: the pair is braked first, then what it had done is measured.
+  private async brokenTurn(
+    error: unknown,
+    pair: Entry,
+    ops: number,
+    measure: () => Promise<Record<string, Value>>,
+  ): Promise<unknown> {
+    try {
+      await pair.provider.command(pair.spec.id, "brake", {}, new AbortController().signal);
+    } catch (e) {
+      if (!(error instanceof RuntimeError)) return error;
+      const message = `${error.message} The pair could not be braked: ${(e as Error).message}`;
+      return new RuntimeError(error.code, message, error.retryable).from(error);
+    }
+    const measured = await measure().catch(() => undefined);
+    return measured ? this.endedMove(error, measured, ops) : error; // the wheels cannot be read either
   }
 
   // radius_cm > 0 to the robot's center; angle_deg = heading change (positive = curve left); direction = which
   // way the robot travels. Wheel paths: center path ± heading change × half the axle track.
   private planArc(a: Args): Run {
-    const { dt } = this.drivetrain("arc");
+    const { dt, pair } = this.drivetrain("arc");
     const radius = a.radius_cm as number;
     const asked = a.angle_deg as number;
     const direction = (a.direction as "forward" | "backward" | undefined) ?? "forward";
@@ -693,6 +1090,7 @@ class RuntimeImpl implements LocalRuntime {
       "deg",
       lead,
       (dt.wheel_diameter_cm * 180) / (360 * (radius + dt.axle_track_cm / 2)),
+      pair,
     );
     const until = a.until === undefined ? undefined : compileCondition(a.until, this.resolver, "until");
     return moving((signal) =>
@@ -1160,6 +1558,11 @@ class RuntimeImpl implements LocalRuntime {
             const moved = (at.start - u.s0) * lead;
             verdict = reversed(moved, u.step, u.n, u.asked) || stuck(moved, u.step, u.cut);
           }
+          if (at.blocked && !verdict) {
+            reason = "stalled";
+            problem = at.blocked;
+            verdict = true;
+          }
           delta = at.f - f;
           // What the device moved by itself before this operation says for how long it keeps going after one
           // that ends the same way (coasting or braked), at the speed of the operation before it.
@@ -1255,6 +1658,87 @@ class RuntimeImpl implements LocalRuntime {
     ).from(error);
   }
 
+  // CONTRACT §4, Every wheel: why a move whose leading wheel arrived is not done, if it is not. `slack` says how far a
+  // wheel sent some degrees may stay behind.
+  private unfinished(
+    dt: Drivetrain,
+    from: MoveReading,
+    to: MoveReading,
+    target: { l: number; r: number },
+    slack: (deg: number) => number,
+  ): string | undefined {
+    const name = { l: "left_deg", r: "right_deg" };
+    const wheels = (["l", "r"] as const)
+      .filter((k) => target[k] !== 0)
+      .map((k) => {
+        const [asked, done] = [Math.abs(target[k]), (to.enc[k] - from.enc[k]) * Math.sign(target[k])];
+        return { k, asked, done, missing: asked - done, slack: slack(asked) + 1e-6 };
+      });
+    const short = wheels.filter((w) => w.missing > w.slack);
+    if (!short.length) return undefined;
+    // A device that holds the heading leaves the wheels with different counts on purpose. The robot made the move
+    // when the two together went as far as asked and the heading changed as asked, within what the same slack on
+    // both wheels turns.
+    const sum = (f: (w: (typeof wheels)[number]) => number) => wheels.reduce((n, w) => n + f(w), 0);
+    const perDeg = dt.wheel_diameter_cm / (2 * dt.axle_track_cm); // heading per degree between the wheels
+    const want = dt.forward_sign * (target.r - target.l) * perDeg;
+    const turned = to.g.angle === undefined || from.g.angle === undefined ? undefined : to.g.angle - from.g.angle;
+    if (
+      turned !== undefined &&
+      sum((w) => w.missing) <= sum((w) => w.slack) &&
+      Math.abs(turned - want) <= sum((w) => w.slack) * perDeg
+    )
+      return undefined;
+    const lags = short.map((w) => `${name[w.k]} turned ${round1(w.done)} of the ${round1(w.asked)} degrees asked`);
+    const heading =
+      turned === undefined
+        ? ""
+        : `, and the heading changed by ${round1(turned)} degrees where ${round1(want)} was asked`;
+    return `${lags.join(" and ")}${heading}: a wheel is blocked, slips or turns slower than the other.`;
+  }
+
+  private async lookAt(pair: Entry, gyro: { entry: Entry; channel: string } | undefined): Promise<MoveReading> {
+    const [enc, g] = await Promise.all([this.encoders(pair), this.headingAngle(gyro)]);
+    return { enc, g };
+  }
+
+  // What a drivetrain move did, from the readings of the wheels and the heading before and after it.
+  private moveMeasured(
+    dt: Drivetrain,
+    { enc: start, g: h0 }: MoveReading,
+    { enc, g: h1 }: MoveReading,
+    declared: { entry: Entry; channel: string } | { error: string } | undefined,
+  ): Record<string, Value> {
+    const g0 = h0.angle;
+    const g1 = h1.angle;
+    // a declared heading that did not measure this move: `source` says encoders, and this says why
+    const headingError =
+      declared && "error" in declared
+        ? declared.error
+        : h0.error
+          ? `${h0.error} (at the start of the move)`
+          : h1.error
+            ? `${h1.error} (at the end of the move)`
+            : undefined;
+    const dl = dt.forward_sign * (enc.l - start.l);
+    const dr = dt.forward_sign * (enc.r - start.r);
+    const cmPerDeg = (Math.PI * dt.wheel_diameter_cm) / 360;
+    const source = g0 !== undefined && g1 !== undefined ? "gyro" : "encoders";
+    // Providers normalize angles to the contract's sign (counter-clockwise positive), so the heading channel is
+    // trusted as is. `source` says "gyro" for it and "encoders" for the wheels.
+    const heading = source === "gyro" ? g1! - g0! : ((dr - dl) * dt.wheel_diameter_cm) / (2 * dt.axle_track_cm);
+    // drive, turn and arc report the same fields
+    const measured: Record<string, Value> = {
+      distance_cm: round1(((dl + dr) / 2) * cmPerDeg),
+      heading_change_deg: round1(heading),
+      source,
+    };
+    measured.left_deg = round1(enc.l - start.l);
+    measured.right_deg = round1(enc.r - start.r);
+    if (source === "encoders" && headingError) measured.heading_error = headingError;
+    return measured;
+  }
+
   // Executes wheel targets (degrees, forward_sign already applied). Progress comes from the wheel encoders,
   // so each chunk is sized from the distance really missing. Reads here never switch a sensor mode.
   private async move(
@@ -1270,12 +1754,29 @@ class RuntimeImpl implements LocalRuntime {
     note?: string, // why nothing was sent: the target is under the smallest move
   ): Promise<RuntimeResult> {
     const { dt, pair, cmd } = this.drivetrain(tool);
+    if (resolutionOf(pair.spec, WHEELS) > MIN_WHEEL_DEG)
+      return this.moveInCounts({
+        dt,
+        pair,
+        cmd,
+        left: L,
+        right: R,
+        speed,
+        until,
+        signal,
+        report: { requested, applied },
+        clamps,
+        note,
+      });
     const t0 = this.clock.now();
     const declared = this.heading(dt);
     const gyro = declared && "entry" in declared ? declared : undefined;
     const leftLeads = Math.abs(L) >= Math.abs(R);
     const target = leftLeads ? L : R;
     const leadKey = leftLeads ? "left_deg" : "right_deg";
+    const otherKey = leftLeads ? "right_deg" : "left_deg";
+    const other = leftLeads ? R : L;
+    let idle = 0; // the latest operations in which the other wheel stood still beside the leading one
     type Enc = { l: number; r: number };
     // Wheels and heading before the move come from the reading that travels with the first operation, and
     // after it from one reading taken with nothing running: no provider call is made only to measure.
@@ -1305,7 +1806,22 @@ class RuntimeImpl implements LocalRuntime {
         const got = measured?.[leadKey];
         // an operation that does not say what it moved is measured with a read of its own
         est = typeof got === "number" ? ahead(start) + got : ahead(await this.encoders(pair));
-        return { f: frac(est), start: frac(ahead(start)), drift: target === 0 ? 0 : drift / target };
+        // The other wheel beside the leading one, in this operation.
+        const mine = measured?.[otherKey];
+        if (typeof got === "number" && typeof mine === "number" && other !== 0) {
+          const share = (got / target) * Math.abs(other);
+          idle = share >= MIN_WHEEL_DEG && mine * Math.sign(other) < 0.1 * share ? idle + 1 : 0;
+        }
+        const blocked =
+          idle >= 3
+            ? `${otherKey} stood still in ${idle} operations in a row while ${leadKey} went on: that wheel is blocked.`
+            : undefined;
+        return {
+          ...(blocked ? { blocked } : {}),
+          f: frac(est),
+          start: frac(ahead(start)),
+          drift: target === 0 ? 0 : drift / target,
+        };
       },
       settle: async () => {
         const [enc, g] = await Promise.all([this.encoders(pair), this.headingAngle(gyro)]);
@@ -1334,44 +1850,23 @@ class RuntimeImpl implements LocalRuntime {
       });
     const [, h0] = await before!;
     const { enc, g: h1 } = after!;
-    const g0 = h0.angle;
-    const g1 = h1.angle;
-    // a declared heading that did not measure this move: `source` says encoders, and this says why
-    const headingError =
-      declared && "error" in declared
-        ? declared.error
-        : h0.error
-          ? `${h0.error} (at the start of the move)`
-          : h1.error
-            ? `${h1.error} (at the end of the move)`
-            : undefined;
-    const start = enc0!;
-
-    const dl = dt.forward_sign * (enc.l - start.l);
-    const dr = dt.forward_sign * (enc.r - start.r);
-    const cmPerDeg = (Math.PI * dt.wheel_diameter_cm) / 360;
-    const source = g0 !== undefined && g1 !== undefined ? "gyro" : "encoders";
-    // Providers normalize angles to the contract's sign (counter-clockwise positive), so the heading channel is
-    // trusted as is. `source` says "gyro" for it and "encoders" for the wheels.
-    const heading = source === "gyro" ? g1! - g0! : ((dr - dl) * dt.wheel_diameter_cm) / (2 * dt.axle_track_cm);
-    // drive, turn and arc report the same fields
-    const measured: Record<string, Value> = {
-      distance_cm: round1(((dl + dr) / 2) * cmPerDeg),
-      heading_change_deg: round1(heading),
-      source,
-    };
-    measured.left_deg = round1(enc.l - start.l);
-    measured.right_deg = round1(enc.r - start.r);
-    if (source === "encoders" && headingError) measured.heading_error = headingError;
+    const measured = this.moveMeasured(dt, { enc: enc0!, g: h0 }, { enc, g: h1 }, declared);
     if (run.failure) throw this.endedMove(run.failure.error, measured, run.chunks);
+    const problem =
+      run.problem ??
+      (run.reason === "completed"
+        ? this.unfinished(dt, { enc: enc0!, g: h0 }, { enc, g: h1 }, { l: L, r: R }, (deg) =>
+            Math.max(WHEEL_SHORT_DEG, 0.1 * deg),
+          )
+        : undefined);
     return {
       data: {
         requested,
         applied,
         measured,
-        ...clampFields(run.reason, clamps, run.clamped),
+        ...clampFields(problem ? "stalled" : run.reason, clamps, run.clamped),
         ...(run.readings ? { readings: run.readings } : {}),
-        ...(run.problem ? { problem: run.problem } : {}),
+        ...(problem ? { problem } : {}),
         ...(note ? { note } : {}),
         chunks: run.chunks,
         ms: Math.round(this.clock.now() - t0),
