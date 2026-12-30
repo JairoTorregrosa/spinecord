@@ -8,7 +8,7 @@ EV3 direct commands over any byte transport, and `Ev3Provider`, the contract `Pr
 | `transport.ts` | `Transport { send(bytes): Promise<Uint8Array> }` and `WebHIDTransport` (VID 0x0694, PID 0x0005).                         |
 | `link.ts`      | `Ev3Link`: one command at a time, always with reply, matched by counter, timeout rejects; urgent lane and hold for stop. |
 | `provider.ts`  | `Ev3Provider implements Provider`: ports to DeviceSpecs, reads, bounded commands, verified stop.                         |
-| `robot-file.ts` | `RobotFile {hardware, profile, pair?}` and `parseRobotFile`: the robot file of a deployment, validated once for every app. |
+| `robot-file.ts` | `RobotFile {hardware, profile, pair?}` and `parseRobotFile`: the robot file of an EV3, validated once for every app; `profile` by `protocol/robot-file.ts`, which every family shares. |
 | `fake.ts`      | `FakeEV3`: a kinematic fake brick for unit tests (no physics).                                                           |
 
 Tests: `bun test` in this folder. Typecheck: `bunx tsc --noEmit -p .`

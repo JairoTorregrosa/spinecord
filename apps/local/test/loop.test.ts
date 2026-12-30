@@ -12,7 +12,8 @@ import type { DeviceSpec, LoopEnd, LoopEvent, Provider, RobotProfile } from "../
 import { LocalRobot } from "../src/robot";
 import { EXAMPLE, REPO, loadConfig } from "../src/config";
 import { callLine } from "../src/mcp";
-import { buildFleet, twinRuntime } from "../src/sources";
+import { buildFleet } from "../src/sources";
+import { twinRuntime } from "./twin";
 import { PageHub } from "../../../packages/page-hub/hub";
 import type { ServerToPage } from "../../../packages/protocol/types";
 import { FAKE_DEVICES, FAKE_IMU } from "./pages";

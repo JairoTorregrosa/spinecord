@@ -165,7 +165,7 @@ Without arguments the server runs a simulated twin of the example robot (`r1-sim
 | a LEGO EV3 on ev3dev | `--ev3dev --ssh robot@HOST --install-bridge`, after the ssh key below |
 | an EV3 and its twin | `--ev3 --twin` |
 | the twin of the example arm: two free motors and a touch sensor, no wheels | `--twin deployments/example/robots/arm.json` |
-| a robot file of your own | `--ev3 <robot.json>`, `--twin <robot.json>`, `--ev3dev <robot.json>` |
+| a robot file of your own | `--robot <robot.json>`, `--twin <robot.json>`; `--ev3 <robot.json>` or `--ev3dev <robot.json>` to choose how an EV3 is reached |
 | devices lent by browser pages, beside the twin | `--twin --pages` ([Peripheral pages](#peripheral-pages-devices-lent-by-a-browser)) |
 | any of these, and the twins in 3D in a browser | add `--view` ([3D view](#3d-view-of-the-twins)) |
 | several robots of a kind | `--config <file.json>` |
@@ -178,6 +178,8 @@ bun apps/local/main.ts --print-add --ev3 --twin
 ```
 
 Then, in the folder you start Claude Code in, run `claude mcp remove -s local spinecord` and the printed line, and start Claude Code again.
+
+A robot file may name its robot's family in `driver`; without it the family is `ev3`. `--robot <robot.json>` starts the robot with the first driver of that family (for `ev3`, the stock firmware of `--ev3`) and takes that driver's flags, such as `--port`. A flag that names a driver refuses a file of another family.
 
 `--twin`, `--ev3` and `--ev3dev` without a file use the example robot, [`deployments/example/robots/r1.json`](../deployments/example/robots/r1.json): the LEGO EV3 educator base, large motors on B and C driven as one pair, heading from its gyro. The other example, [`deployments/example/robots/arm.json`](../deployments/example/robots/arm.json), declares no `pair` and no `drivetrain`: its motors are devices for `command_device`, and `drive`, `turn` and `arc` answer `unsupported`. A relative path is taken from the clone, never from the folder Claude Code runs in; a file that is not there ends the start with its full path. Worlds: [`apps/local/examples`](../apps/local/examples), [`packages/sim-world/examples`](../packages/sim-world/examples), [`deployments/orugas/worlds`](../deployments/orugas/worlds). **Maps:** the world files in the same folder as `--world` are the maps a twin can switch to while it runs: the person says "use the laberinto map" and the model calls `sim.world use_map` with the file name without `.json` (CONTRACT §3), and that map becomes the room the restore button and `sim.world restore` go back to (a world `load_world` takes never does). The setup registers `--world deployments/orugas/worlds/sala.json`, whose folder holds six maps; `apps/local/examples/room.json`, the room of a start without `--world`, is alone in its folder, so start with `--world deployments/orugas/worlds/sala.json` to have the maps. Every option: `bun apps/local/main.ts --help`. Behavior: [`CONTRACT.md`](../CONTRACT.md). The server logs on stderr (`claude --debug` shows it); `--log-file <path>` keeps the log in a file ([Troubleshooting](#troubleshooting)).
 

@@ -349,7 +349,10 @@ export const PAGE_CAPS = {
 } as const;
 /** A page's name: the provider of its devices. */
 export const PAGE_NAME = /^[a-z][a-z0-9_-]{0,15}$/;
-/** Names a page never takes: the providers of a robot's body. */
+/**
+ * Names a page never takes, whatever drivers a process has: the providers of a robot's body and of its twin. A process
+ * adds the provider of each driver it registers (`reserved` of pageNameIssue).
+ */
 export const RESERVED_PAGE_NAMES: readonly string[] = ["ev3", "sim"];
 // device, channel, command and kind names, and proposed roles
 const PAGE_ID = /^[a-z][a-z0-9_]{0,31}$/;
@@ -362,10 +365,17 @@ const PUSHED_TYPES = ["number", "boolean", "string"];
 // written by a page would run in this process on every call).
 const PAGE_SCHEMA_REFUSED = ["pattern"];
 
-/** The rule a page name breaks, or null. `taken` are the names of the robot's other pages that are not gone. */
-export function pageNameIssue(name: unknown, taken: readonly string[] = []): string | null {
+/**
+ * The rule a page name breaks, or null. `taken` are the names of the robot's other pages that are not gone,
+ * `reserved` the providers of the robots' own devices.
+ */
+export function pageNameIssue(
+  name: unknown,
+  taken: readonly string[] = [],
+  reserved: readonly string[] = RESERVED_PAGE_NAMES,
+): string | null {
   if (typeof name !== "string" || !PAGE_NAME.test(name)) return `name must match ${PAGE_NAME.source}`;
-  if (RESERVED_PAGE_NAMES.includes(name)) return `name "${name}" is reserved for the robot's own devices`;
+  if (reserved.includes(name)) return `name "${name}" is reserved for the robot's own devices`;
   if (taken.includes(name)) return `name "${name}" is held by another page of this robot`;
   return null;
 }

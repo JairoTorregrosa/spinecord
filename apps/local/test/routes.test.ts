@@ -18,7 +18,7 @@ import { FALL_TILT_DEG, World, parseWorld } from "../../../packages/sim-world/wo
 import { slopeDeg } from "../../../packages/sim-world/terrain";
 import { REPO, loadConfig } from "../src/config";
 import { LocalRobot } from "../src/robot";
-import { twinRuntime } from "../src/sources";
+import { twinRuntime } from "./twin";
 import { callTool } from "../src/tools";
 
 type Step = { go_to: [number, number] } | { face: number } | { drive: number };
