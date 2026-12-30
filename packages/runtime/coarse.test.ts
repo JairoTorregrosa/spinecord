@@ -428,6 +428,18 @@ describe("turn by the heading (rotate)", () => {
     const f = await fails(t.call("turn", { angle_deg: 180, speed_pct: 10 }), "device_offline");
     expect(f.message).toContain("mock.gyro.angle_deg");
     expect(t.mock.log.map((x) => x.command)).toEqual(["rotate", "brake"]);
+    // the device says it is done, and the channel cannot confirm it
+    const u = car(ROTATE);
+    const angle = u.mock.values.get("mock.gyro.angle_deg") as () => number;
+    u.mock.values.set("mock.gyro.angle_deg", () => (u.ops("rotate").length ? null : angle()));
+    const g = await fails(u.call("turn", { angle_deg: 90 }), "device_offline");
+    expect(g.message).toContain("where the turn ended is not known");
+    expect(g.measured).toMatchObject({
+      source: "encoders",
+      left_deg: expect.any(Number),
+      right_deg: expect.any(Number),
+    });
+    expect(u.mock.log.map((x) => x.command)).toEqual(["rotate", "brake"]);
     // a link that closes keeps its own error
     const c = car(ROTATE);
     const p = c.call("turn", { angle_deg: 180, speed_pct: 10 });
