@@ -1,7 +1,9 @@
 // The emulated ESP32 in a world: how far its counts are from where it really went, and what a twin needs of its board.
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Value } from "../../protocol/types";
+import { EXAMPLES } from "../../sim-world/testkit";
 import { NO_NOISE, World } from "../../sim-world/world";
+import { SimWorldProvider } from "../../sim-world/world-provider";
 import { checkTwinnable, SimEsp32 } from "../sim";
 import { carFile, floor, onSim, TestClock } from "../testkit";
 
@@ -201,6 +203,33 @@ describe("a twin's board", () => {
     expect(await read(r, "gyro", "angle_deg")).toBeCloseTo(0, 0);
     expect((await forward(r, 90)).measured).toEqual({ left_deg: 90, right_deg: 90 });
     expect(r.sim.world.pose.x).toBeGreaterThan(1000);
+  });
+
+  test("reset, restore, load_world and use_map each leave the gyro at 0; all but reset leave the wheels there too", async () => {
+    const worlds = { oval: EXAMPLES.lineOval };
+    for (const [command, args, wheels] of [
+      ["reset", {}, "kept"],
+      ["reset", { heading_deg: 135 }, "kept"],
+      ["restore", {}, 0],
+      ["load_world", { world: "oval" }, 0],
+      ["use_map", { map: "oval" }, 0],
+    ] as const) {
+      const r = onSim();
+      const room = new SimWorldProvider({ host: r.sim, worlds });
+      await r.provider.devices();
+      await pair(r, "rotate", { angle_deg: 90, speed_pct: 30 });
+      const [angle, left] = [await read(r, "gyro", "angle_deg"), await read(r, "pair", "left_deg")];
+      expect(Math.abs(angle - 90)).toBeLessThan(5);
+      expect(left).not.toBe(0);
+      await room.command("sim.world", command, { ...args }, never());
+      expect(Math.abs(await read(r, "gyro", "angle_deg"))).toBeLessThan(0.1);
+      expect(await read(r, "pair", "left_deg")).toBe(wheels === "kept" ? left : wheels);
+      // and a turn from there ends where it should
+      const from = r.sim.world.pose.th;
+      await pair(r, "rotate", { angle_deg: -60, speed_pct: 30 });
+      expect(Math.abs(deg(r.sim.world.pose.th - from) + 60)).toBeLessThan(5);
+      expect(Math.abs((await read(r, "gyro", "angle_deg")) + 60)).toBeLessThan(5);
+    }
   });
 
   test("what a world cannot model is refused, named, and changes nothing", () => {

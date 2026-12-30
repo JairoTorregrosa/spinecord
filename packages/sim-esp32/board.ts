@@ -214,6 +214,9 @@ export class Board {
     this.now = this.hal.now();
     this.preemptAll();
     for (const w of this.wheels) w.resetPosition();
+    this.resetGyros();
+  }
+  resetGyros(): void {
     for (const g of this.gyros.values()) g.reset();
   }
 

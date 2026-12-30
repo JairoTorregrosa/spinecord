@@ -92,6 +92,7 @@ export class SimEsp32 implements WorldHost {
   private readonly sockets: (Socket | null)[] = Array.from({ length: MAX_CONNS }, () => null);
   private body: WorldBody;
   private last: number;
+  private teleports: number;
   private pumping = false;
   private wake: (() => void) | null = null;
 
@@ -123,6 +124,7 @@ export class SimEsp32 implements WorldHost {
     });
     this.board = new Board(hal, { ssid: "twin", password: "", token, name: "twin" });
     this.last = o.now();
+    this.teleports = o.world.teleports;
   }
 
   get world(): World {
@@ -136,6 +138,7 @@ export class SimEsp32 implements WorldHost {
     checkTwinnable(this.o.robot.hardware, world.cfg); // before anything changes
     this.tick();
     this.robot.body = this.body = this.bodyIn(world);
+    this.teleports = world.teleports;
     this.robot.halt();
     this.board.replaced();
   }
@@ -158,8 +161,15 @@ export class SimEsp32 implements WorldHost {
     return new WorldBody(world, cm, new Rng(world.seed + 1));
   }
 
-  /** Runs the board and the physics up to the clock, a millisecond at a time. */
+  /**
+   * Runs the board and the physics up to the clock, a millisecond at a time. A robot that was put somewhere else starts
+   * its gyro over, as the world's own does, and keeps the counts of its wheels: nobody turned them.
+   */
   tick(): void {
+    if (this.teleports !== this.world.teleports) {
+      this.teleports = this.world.teleports;
+      this.board.resetGyros();
+    }
     const t = this.o.now();
     if (t - this.last > MAX_GAP_MS) this.last = t - MAX_GAP_MS;
     for (; t - this.last >= 1; this.last++) {
