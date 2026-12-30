@@ -54,9 +54,10 @@ constexpr const char* kMotors =
 constexpr const char* kSensors =
     R"("front":{"type":"hc-sr04","trig":23,"echo":32},"gyro":{"type":"mpu6050","sda":21,"scl":22},)"
     R"("bumper":{"type":"digital","pin":4,"pull":"up"},"light":{"type":"analog","pin":36})";
-string config(const string& motors = kMotors, const string& sensors = kSensors) {
+string config(const string& motors = kMotors, const string& sensors = kSensors,
+              const string& heading = R"(,"heading":"gyro")") {
   return R"({"bounds":{"max_speed_pct":60,"max_op_ms":3000},"hardware":{"motors":{)" + motors + R"(},"sensors":{)" +
-         sensors + R"(},"battery":{"pin":39,"ratio":3,"low_v":6}},"pair":{"left":"left","right":"right"},"heading":"gyro"})";
+         sensors + R"(},"battery":{"pin":39,"ratio":3,"low_v":6}},"pair":{"left":"left","right":"right"})" + heading + "}";
 }
 string hello(const string& conf, const string& mac = "") {
   return R"({"op":"hello","id":1,"mac":")" + mac + R"(","config":)" + conf + "}";
@@ -183,6 +184,11 @@ void ultrasonic() {
   sonar = Echoes::Object;
   cable(200);
   check(has(read("front"), R"("value":40)"), "and works again");
+  sim::set(32, true);
+  const string ready = ask(hello(config(kMotors, R"("front":{"type":"hc-sr04","trig":23,"echo":32})", "")), 900);
+  check(has(ready, "echo pin does not move"), "a hello lists an echo pin that is stuck high");
+  sim::set(32, false);
+  ask(hello(config()), 900);
 }
 
 void otherInputs() {
