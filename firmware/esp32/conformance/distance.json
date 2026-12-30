@@ -195,10 +195,81 @@
           "readings": [
             {
               "channel": "distance_cm",
-              "value": null,
-              "absent": true,
+              "value": 2,
+              "absent": {
+                "missing": true
+              },
               "error": {
-                "any": true
+                "missing": true
+              }
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "world": {
+        "wall_cm": 0
+      }
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 6,
+        "device": "front"
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "distance_cm",
+              "value": 2
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "world": {
+        "wall_cm": 3
+      }
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 7,
+        "device": "front"
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "distance_cm",
+              "value": {
+                "near": 3,
+                "tol": 0.5
               }
             }
           ],
@@ -220,13 +291,13 @@
     {
       "send": {
         "op": "read",
-        "id": 6,
+        "id": 8,
         "device": "front"
       }
     },
     {
       "expect": {
-        "id": 6,
+        "id": 8,
         "ok": true,
         "result": {
           "readings": [
@@ -256,7 +327,7 @@
     {
       "send": {
         "op": "command",
-        "id": 7,
+        "id": 9,
         "device": "pair",
         "command": "run_pair",
         "args": {
@@ -279,7 +350,7 @@
     },
     {
       "expect": {
-        "id": 7,
+        "id": 9,
         "ok": true,
         "result": {
           "reason": "completed",
@@ -294,13 +365,13 @@
     {
       "send": {
         "op": "read",
-        "id": 8,
+        "id": 10,
         "device": "front"
       }
     },
     {
       "expect": {
-        "id": 8,
+        "id": 10,
         "ok": true,
         "result": {
           "readings": [
