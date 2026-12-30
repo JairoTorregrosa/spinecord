@@ -194,6 +194,9 @@ function countedNothing(asked: Record<string, Value>, measured: Record<string, V
   const what = still.map((k) => `${k} counted nothing of the ${round1(Math.abs(asked[k] as number))} asked`);
   return `${what.join(" and ")} before the time ended: a wheel is blocked, its motor does not start or its encoder does not count.`;
 }
+/** The problem of a motion the device itself ended as stalled: what the runtime saw, and what the device would check. */
+const withCheck = (problem: string | undefined, check: string | undefined): string | undefined =>
+  [problem, check].filter(Boolean).join(" ") || undefined;
 /** The coarsest `resolution` the named channels of a device declare; 0 when none declares one. */
 const resolutionOf = (d: DeviceSpec, names: string[]): number =>
   Math.max(0, ...d.channels.filter((c) => names.includes(c.name)).map((c) => c.resolution ?? 0));
@@ -773,11 +776,12 @@ class RuntimeImpl implements LocalRuntime {
     measured(): Record<string, Value>;
     /** The error to throw when an operation, or the reading after it, failed. */
     broken(error: unknown, ops: number): Promise<unknown>;
-  }): Promise<{ reason: StopReason; clamped: boolean; ops: number; readings?: Reading[] }> {
+  }): Promise<{ reason: StopReason; clamped: boolean; ops: number; readings?: Reading[]; check?: string }> {
     const { pair, signal } = o;
     let flying: AbortController | undefined;
     let ops = 0;
     let clamped = false;
+    let check: string | undefined;
     const mon = o.until && this.monitor(o.until, () => flying?.abort(), signal);
     // The watch's verdict; what it could not read ends the move with what was measured.
     const met = async (poll: () => Promise<boolean> | boolean | undefined): Promise<boolean> => {
@@ -839,10 +843,11 @@ class RuntimeImpl implements LocalRuntime {
         else if (spent) reason = "timeout";
         else if (res.reason === "preempted") reason = "preempted";
         else reason = await o.judge(res, ran, ops);
+        if (reason === "stalled") check = res.check;
         if (!reason && (await met(() => mon?.fresh()))) reason = "condition_met";
       }
       const readings = reason === "condition_met" ? mon?.readings() : undefined;
-      return { reason, clamped, ops, ...(readings ? { readings } : {}) };
+      return { reason, clamped, ops, check, ...(readings ? { readings } : {}) };
     } finally {
       mon?.stop();
     }
@@ -852,10 +857,11 @@ class RuntimeImpl implements LocalRuntime {
     report: { requested: Record<string, Value>; applied: Record<string, Value> },
     measured: Record<string, Value>,
     clamps: Clamp[],
-    run: { reason: StopReason; clamped: boolean; ops: number; readings?: Reading[] },
-    problem: string | undefined,
+    run: { reason: StopReason; clamped: boolean; ops: number; readings?: Reading[]; check?: string },
+    saw: string | undefined,
     t0: number,
   ): RuntimeResult {
+    const problem = withCheck(saw, run.check);
     return {
       data: {
         ...report,
@@ -1611,6 +1617,7 @@ class RuntimeImpl implements LocalRuntime {
         if (reversed(judged, step, chunks, args[leadKey])) break;
         if (res.reason === "stalled") {
           reason = "stalled";
+          problem = withCheck(problem, res.check);
           break;
         }
         if (met()) {
@@ -2049,8 +2056,8 @@ class RuntimeImpl implements LocalRuntime {
           signal,
         );
       const total: Record<string, Value> = {};
-      const done = (reason: StopReason, byDevice: boolean, ops: number): RuntimeResult => {
-        const problem = reason === "timeout" ? countedNothing(applied, total) : undefined;
+      const done = (reason: StopReason, byDevice: boolean, ops: number, check?: string): RuntimeResult => {
+        const problem = reason === "timeout" ? countedNothing(applied, total) : check;
         return {
           data: {
             requested,
@@ -2114,7 +2121,7 @@ class RuntimeImpl implements LocalRuntime {
           if (signal.aborted) return done("preempted", anyClamp, ops);
           if (why && res.reason === "preempted") return done(why, anyClamp, ops);
           if (!(cmd.moves && res.reason === "timeout" && m.time_limited === true))
-            return done(res.reason, anyClamp, ops);
+            return done(res.reason, anyClamp, ops, res.check);
           if (this.clock.now() - t0 >= lim.max_command_ms) return done("timeout", anyClamp, ops);
           if (await watched(mon?.fresh())) return done("condition_met", anyClamp, ops);
           const rest = { ...args };

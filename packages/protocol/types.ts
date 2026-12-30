@@ -81,6 +81,8 @@ export interface CommandResult {
   clamped: boolean;
   reason: StopReason;
   ms: number;
+  /** With reason "stalled": what the device would check when nothing holds it. The runtime puts it in `problem`. */
+  check?: string;
 }
 /** One argument the runtime cut to a limit: what was asked and what was sent. */
 export interface Clamp {

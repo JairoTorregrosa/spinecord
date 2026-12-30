@@ -6,9 +6,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { createConnection, createServer } from "node:net";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, networkInterfaces, type NetworkInterfaceInfo } from "node:os";
-import { isAbsolute, join, posix, resolve, win32 } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { paysBeforeProfile, type Env } from "../../../examples/assistant/setup";
-import { loadConfig, REPO, type LocalConfig } from "./config";
+import { loadConfig, REPO, usage, type LocalConfig } from "./config";
 import { CHAT_SDK_INSTALL, chatSdkMissing } from "./chat-sdk";
 import { DRIVERS } from "./drivers";
 import { driverById, familyOf, flagList, type Doubt, type Driver, type Registry } from "./drivers/driver";
@@ -234,25 +234,32 @@ function wheelDoubt(wheel_cm: number | undefined): Doubt[] {
 }
 
 /**
- * Flags as a line may show them: what a driver's file flag was given stays out when it is no path and names no file,
- * since it may be the secret itself in place of its file.
+ * Flags as a line may show them. Flags that would not start the server keep their names only: a value that is wrong may
+ * be a secret in the wrong place, a board's token instead of its file.
  */
-function shownFlags(flags: string, drivers: Registry, p: Probes): string {
-  const names = drivers.flatMap((d) => Object.entries(d.flags).flatMap(([name, f]) => (f.path ? [name] : [])));
-  return names.reduce(
-    (text, name) =>
-      text.replace(new RegExp(`(--${name}[ =])(\\S+)`, "g"), (all, flag: string, given: string) =>
-        /^~[/\\]/.test(given) || isAbsolute(given) || p.exists(resolve(p.repo, given)) ? all : `${flag}<file>`,
-      ),
-    flags,
-  );
+function shownFlags(args: readonly string[], valid: boolean, drivers: Registry): string {
+  if (valid) return args.join(" ");
+  const known = new Set(usage(drivers).match(/--[a-z0-9-]+/g));
+  return args
+    .map((a) => a.split("=")[0]!)
+    .filter((a) => known.has(a))
+    .map((a) => `${a} ...`)
+    .join(" ");
+}
+function starts(args: string[], drivers: Registry): boolean {
+  try {
+    loadConfig(args, drivers);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** `claude mcp get spinecord` has no JSON form; its Scope, Status and Args lines are read, and nothing is printed. */
-async function checkClaude(p: Probes, drivers: Registry, robotArgs: string[], portHeld: boolean): Promise<Line> {
+async function checkClaude(p: Probes, drivers: Registry, robotFlags: string, portHeld: boolean): Promise<Line> {
   const main = join(p.repo, "apps", "local", "main.ts");
   // by its full path: the doctor runs in the folder Claude Code starts in, and the printed line registers there
-  const printAdd = shownFlags([`bun "${main}" --print-add`, ...robotArgs].join(" "), drivers, p);
+  const printAdd = [`bun "${main}" --print-add`, robotFlags].filter(Boolean).join(" ");
   if (p.which("claude") === null)
     return {
       status: "fail",
@@ -289,13 +296,12 @@ async function checkClaude(p: Probes, drivers: Registry, robotArgs: string[], po
       reason: `spinecord is registered (${scope} scope), but it runs ${args.split(" ")[0] || "nothing"}, not this clone's ${main}`,
       next: again,
     };
-  const flags = shownFlags(
-    norm(args)
-      .slice(mains.find((m) => norm(args).startsWith(m))!.length)
-      .trim(),
-    drivers,
-    p,
-  );
+  const registered = norm(args)
+    .slice(mains.find((m) => norm(args).startsWith(m))!.length)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const flags = shownFlags(registered, starts(registered, drivers), drivers);
   const status = r.out.match(/^\s*Status:\s*(.*)$/m)?.[1]?.trim() ?? "";
   if (/fail|error/i.test(status))
     return {
@@ -491,7 +497,11 @@ export async function doctor(o: DoctorOptions, p: Probes): Promise<{ lines: Line
     }
   } else add({ status: "warn", check: "ports", reason: "not checked: the robot flags above do not parse" });
   const held = lines.some((l) => l.check === "port" && l.status === "fail");
-  add(await bounded("claude code", CLAUDE_MS + ms, () => checkClaude(p, drivers, o.robotArgs, held)));
+  add(
+    await bounded("claude code", CLAUDE_MS + ms, () =>
+      checkClaude(p, drivers, shownFlags(o.robotArgs, config !== null, drivers), held),
+    ),
+  );
   if (o.assistant) add(await bounded("assistant", ms * 2, () => checkAssistant(p)));
   return { lines, code: lines.some((l) => l.status === "fail") ? 1 : 0 };
 }
