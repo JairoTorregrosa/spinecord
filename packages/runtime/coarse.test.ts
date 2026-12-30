@@ -56,7 +56,7 @@ function car(
   const ops = (command = "run_pair") => mock.log.filter((x) => x.command === command);
   return { clock, mock, rt, call, ops };
 }
-// never met, so every operation is watched and cut at 250 ms
+// never met: the move is watched all the way
 const NEVER = { device: "mock.color", channel: "reflected_pct", op: "lt", value: 1 };
 
 describe("coarse encoders", () => {
@@ -99,167 +99,122 @@ describe("coarse encoders", () => {
         }
   });
 
-  test("without until the device gets the whole remainder in one braked operation", async () => {
-    const s = car();
-    s.mock.coastDeg = 40;
-    expect(await s.call("drive", { distance_cm: 40, speed_pct: 30 })).toMatchObject({ reason: "completed", chunks: 1 });
-    expect(s.ops()[0]!.args.brake).toBe(true);
-    // watched, an operation that leaves less than half a count is the last one: it brakes
-    const w = car();
-    w.mock.coastDeg = 40;
-    expect(await w.call("drive", { distance_cm: 1.4, until: NEVER })).toMatchObject({ reason: "completed", chunks: 1 });
-    expect(w.ops()[0]!.args).toMatchObject({ left_deg: COUNT, brake: true });
-    // six slots a turn: an operation never asks for less than one count, which the device would round to nothing
-    const six = car({ resolution_deg: 60 });
-    const d = await six.call("drive", { distance_cm: 20, speed_pct: 10, until: NEVER });
-    expect(d.reason).toBe("completed");
-    expect(Math.abs(d.measured.distance_cm - 20)).toBeLessThan(1.8);
-  });
-
-  test("a slow watched wheel shows no count for many 250 ms operations and is not stalled", async () => {
-    const s = car({ deg_s_per_pct: 10 }); // speed 1: 10 deg/s, a count every 1.8 s
-    const d = await s.call("drive", { distance_cm: 3, speed_pct: 1, until: NEVER });
-    const none = s.ops().filter((x) => x.reason === "preempted").length;
-    expect(none).toBeGreaterThan(10);
-    expect(d.reason).toBe("completed");
-    expect(Math.abs(d.measured.distance_cm - 3)).toBeLessThanOrEqual(CM_PER_COUNT / 2 + 0.06);
-    for (const op of s.ops()) expect(op.ms).toBeLessThanOrEqual(MAX_CHUNK_MS);
-    // a command on the pair itself follows the same rule, without the readings of a drivetrain move
-    const c = car({ deg_s_per_pct: 10, op_ms: undefined });
-    const e = await c.call("command_device", {
-      device: "mock.pair",
-      command: "run_pair",
-      args: { left_deg: 54, right_deg: 54, speed_pct: 1 },
-      until: NEVER,
-    });
-    expect(e.reason).toBe("completed");
-    expect(e.measured.left_deg).toBe(54);
-  });
-
-  test("a wheel that is really blocked ends stalled in bounded time, whatever the device says it did", async () => {
-    for (const echo of [false, true]) {
+  test("the device gets the whole move in one braked operation, watched or not", async () => {
+    for (const watch of [{}, { until: NEVER }]) {
       const s = car();
-      s.mock.jammed = true; // turns nothing and does not say "stalled"
-      s.mock.echo = echo;
-      for (const distance_cm of [30, 1.5]) {
-        const d = await s.call("drive", { distance_cm, speed_pct: 1, until: NEVER });
-        expect([distance_cm, echo, d.reason]).toEqual([distance_cm, echo, "stalled"]);
-        expect(d.measured.distance_cm).toBe(0);
-        expect(d.ms).toBeLessThanOrEqual(3000 + 2 * MAX_CHUNK_MS); // one count at 6 deg/s
-      }
-      const free = car();
-      free.mock.jammed = true;
-      free.mock.echo = echo;
-      expect(await free.call("drive", { distance_cm: 30, speed_pct: 30 })).toMatchObject({ reason: "stalled" });
-      expect(free.ops().length).toBe(3);
+      s.mock.coastDeg = 40;
+      const d = await s.call("drive", { distance_cm: 40, speed_pct: 20, ...watch });
+      expect(d).toMatchObject({ reason: "completed", chunks: 1 });
+      expect(d.ms).toBeGreaterThan(4 * MAX_CHUNK_MS);
+      expect(s.ops()[0]!.args).toEqual({ left_deg: 39 * COUNT, right_deg: 39 * COUNT, speed_pct: 20, brake: true });
     }
-    const quick = car(); // operations that end at once as done, with nothing turned
-    quick.mock.slip = 0;
-    expect(await quick.call("drive", { distance_cm: 30, until: NEVER })).toMatchObject({
-      reason: "stalled",
-      chunks: 3,
-    });
-    // a move that has shown its speed is judged by it: 3 counts were due long before 3 s
+  });
+
+  test("until ends it where it is met, or cannot be read; an abort, stop and max_command_ms end it too", async () => {
+    const until = { device: "mock.pair", channel: "left_deg", op: "gte", value: 10 * COUNT };
     const s = car();
-    const t0 = s.clock.now();
-    let hit = 0;
-    s.mock.values.set("mock.color.reflected_pct", () => {
-      if (!hit && s.clock.now() - t0 > 1000) {
-        hit = s.clock.now();
-        s.mock.jammed = true;
-      }
-      return 50;
+    const d = await s.call("drive", { distance_cm: 60, speed_pct: 20, until });
+    expect(d).toMatchObject({ reason: "condition_met", chunks: 1, measured: { left_deg: 10 * COUNT } });
+    expect(d.readings[0]).toMatchObject({ device: "mock.pair", channel: "left_deg" });
+    expect(await s.call("drive", { distance_cm: 60, until })).toMatchObject({ reason: "condition_met", chunks: 0 });
+    const b = car();
+    let polls = 0;
+    b.mock.values.set("mock.color.reflected_pct", () => (++polls > 20 ? null : 50));
+    const e = await b.call("drive", { distance_cm: 60, speed_pct: 20, until: NEVER }).catch((x) => x);
+    expect(e.code).toBe("condition_unreadable");
+    expect(e.measured.left_deg).toBe(2 * COUNT);
+    expect(b.mock.log.map((x) => x.reason)).toEqual(["preempted"]);
+    // unreadable from the start: nothing is sent
+    const n = car();
+    n.mock.values.set("mock.color.reflected_pct", null);
+    const f = await n.call("drive", { distance_cm: 60, until: NEVER }).catch((x) => x);
+    expect([f.code, n.mock.log]).toEqual(["condition_unreadable", []]);
+    expect(f.message).toContain("did not move");
+    for (const end of ["abort", "stop"]) {
+      const c = car();
+      const ctl = new AbortController();
+      const p = c.call("drive", { distance_cm: 100, speed_pct: 10 }, ctl.signal);
+      await c.clock.sleep(600);
+      if (end === "abort") ctl.abort();
+      else await c.rt.stop();
+      expect(await p).toMatchObject({ reason: "preempted", chunks: 1, measured: { left_deg: 4 * COUNT } });
+    }
+    const slow = car({ max_command_ms: 1000 });
+    expect(await slow.call("drive", { distance_cm: 100, speed_pct: 10 })).toMatchObject({
+      reason: "timeout",
+      ms: 1000,
     });
-    const d = await s.call("drive", { distance_cm: 150, speed_pct: 30, until: NEVER });
-    expect(d.reason).toBe("stalled");
-    expect(s.clock.now() - hit).toBeLessThanOrEqual(5 * MAX_CHUNK_MS);
-    // and a device that says "stalled" is believed at once
+  });
+
+  test("a wheel so slow that a count takes seconds is not stalled", async () => {
+    const s = car({ deg_s_per_pct: 10 }); // speed 1: 10 deg/s, a count every 1.8 s
+    const d = await s.call("drive", { distance_cm: 6, speed_pct: 1, until: NEVER });
+    expect(d.reason).toBe("completed");
+    expect(d.chunks).toBeGreaterThan(2);
+    expect(Math.abs(d.measured.distance_cm - 6)).toBeLessThanOrEqual(CM_PER_COUNT / 2 + 0.06);
+    // the slower wheel of an arc shows a count less often than operations end: the other one says that it need not
+    const a = await car({ op_ms: 500 }).call("arc", { radius_cm: TRACK * 0.55, angle_deg: 180, speed_pct: 5 });
+    expect(a.reason).toBe("completed");
+  });
+
+  test("a pair that is really blocked ends stalled, whatever the device says it did", async () => {
+    for (const echo of [false, true])
+      for (const until of [undefined, NEVER])
+        for (const op_ms of [3000, 600]) {
+          const s = car({ op_ms });
+          s.mock.jammed = true; // turns nothing and does not say "stalled"
+          s.mock.echo = echo;
+          const d = await s.call("drive", { distance_cm: 30, speed_pct: 1, ...(until ? { until } : {}) });
+          expect(d).toMatchObject({ reason: "stalled", measured: { distance_cm: 0 }, chunks: 3000 / op_ms });
+          expect(d.ms).toBe(3000); // one count at 6 deg/s
+        }
+    // the time is the operations' own: a slow link adds nothing to it
+    const far = car({ op_ms: 600, latency_ms: 600 });
+    far.mock.jammed = true;
+    expect(await far.call("drive", { distance_cm: 30 })).toMatchObject({ reason: "stalled", chunks: 5 });
+    // an operation that ends at once as done, with nothing turned
+    const quick = car();
+    quick.mock.slip = 0;
+    const q = await quick.call("drive", { distance_cm: 30, until: NEVER });
+    expect(q).toMatchObject({ reason: "stalled", chunks: 1 });
+    expect(q.problem).toContain("left_deg turned 0 of the 522 degrees asked and right_deg turned 0");
+    // and a device that says "stalled" is believed
     const own = car();
     own.mock.stalled = true;
     expect(await own.call("drive", { distance_cm: 30, until: NEVER })).toMatchObject({ reason: "stalled", chunks: 1 });
   });
 
   test("one count backwards is an edge of the encoder, two are a reversal", async () => {
-    const jitter = car();
-    // the wheels are pushed back over an edge between two operations
-    let nudged = false;
-    const left = jitter.mock.values.get("mock.pair.left_deg") as () => number;
-    jitter.mock.values.set("mock.pair.left_deg", () => {
-      if (!nudged && jitter.ops().at(-1)?.reason === "preempted") {
-        nudged = true;
-        jitter.mock.left -= COUNT;
-        jitter.mock.right -= COUNT;
-      }
-      return left();
-    });
-    const d = await jitter.call("drive", { distance_cm: 10, speed_pct: 2, until: NEVER });
-    expect(nudged).toBe(true);
-    expect(d.problem).toBeUndefined();
-    expect(d.reason).toBe("completed");
-    const back = car({ latency_ms: 600 });
-    back.mock.reverseFromOp = 1;
-    const r = await back.call("drive", { distance_cm: 10, speed_pct: 30 });
-    expect(r).toMatchObject({ reason: "stalled", chunks: 1 });
-    expect(r.problem).toContain("reversed");
-  });
-
-  test("on an arc the slower wheel gets the counts that rounding left out", async () => {
-    // the inner wheel makes a sixth of the outer one's way: under half a count in most watched operations
-    const s = car();
-    const radius_cm = (TRACK / 2) * 1.4;
-    const d = await s.call("arc", { radius_cm, angle_deg: 180, speed_pct: 10, until: NEVER });
-    expect(d.reason).toBe("completed");
-    expect(s.ops().length).toBeGreaterThan(5);
-    const inner = (Math.PI * (radius_cm - TRACK / 2) * 360) / (Math.PI * WHEEL);
-    expect(inner).toBeGreaterThan(4 * COUNT);
-    expect(Math.abs(d.measured.left_deg - inner)).toBeLessThanOrEqual(1.5 * COUNT);
-    // clockwise it is the right wheel's
-    const r = await car().call("arc", { radius_cm, angle_deg: -180, speed_pct: 10, until: NEVER });
-    expect(Math.abs(r.measured.right_deg - inner)).toBeLessThanOrEqual(1.5 * COUNT);
-  });
-
-  test("a slower wheel that is held, or runs ahead, is never sent backwards nor farther than the leading one", async () => {
-    for (const [moves, speed_pct] of [
-      [0, 30],
-      [90, 10],
-    ] as const) {
-      const s = car();
+    for (const back of [1, 2]) {
+      const s = car({ op_ms: 600 });
       const command = s.mock.command.bind(s.mock);
+      // the second operation turns nothing, and the wheels stand `back` counts behind afterwards
       s.mock.command = async (...a) => {
-        const l0 = s.mock.left;
+        s.mock.jammed = s.ops().length === 1;
         const r = await command(...a);
-        s.mock.left = l0 + moves;
-        return "left_deg" in r.measured ? { ...r, measured: { ...r.measured, left_deg: moves } } : r;
+        if (s.mock.jammed) {
+          s.mock.left -= back * COUNT;
+          s.mock.right -= back * COUNT;
+        }
+        return r;
       };
-      await s.call("arc", { radius_cm: TRACK, angle_deg: 180, speed_pct, until: NEVER });
-      const sent = s.ops().map((x) => [Number(x.args.left_deg), Number(x.args.right_deg)] as const);
-      expect(sent.length).toBeGreaterThan(5);
-      for (const [l, r] of sent) {
-        expect(l).toBeGreaterThanOrEqual(0);
-        expect(l).toBeLessThanOrEqual(r);
-        // held or not, it is asked for its share and at most a count more (and one for the rounding)
-        expect(l).toBeLessThanOrEqual(r / 3 + 1.5 * COUNT);
-      }
+      const d = await s.call("drive", { distance_cm: 30, speed_pct: 10 });
+      expect([back, d.reason]).toEqual([back, back === 1 ? "completed" : "stalled"]);
+      if (back === 1) expect(d.problem).toBeUndefined();
+      else expect(d.problem).toContain("reversed: operation 2");
     }
   });
 
-  test("wheels that coast a few counts between watched operations still end within a count", async () => {
-    const s = car();
-    s.mock.coastDeg = 2 * COUNT;
-    const d = await s.call("drive", { distance_cm: 40, speed_pct: 30, until: NEVER });
-    expect(d.reason).toBe("completed");
-    expect(Math.abs(d.measured.distance_cm - 40)).toBeLessThanOrEqual(CM_PER_COUNT * 1.1);
-  });
-
-  test("a command under half a count is sent once as asked, and measured says what the device did", async () => {
-    const s = car({ op_ms: undefined });
-    const d = await s.call("command_device", {
-      device: "mock.pair",
-      command: "run_pair",
-      args: { left_deg: 5, right_deg: 5, speed_pct: 30 },
-    });
-    expect(d).toMatchObject({ reason: "completed", measured: { left_deg: 0, right_deg: 0 } });
-    expect(s.ops().map((x) => x.args.left_deg)).toEqual([5]);
+  test("a coarse encoder whose operations are not bounded in time is refused at registration", async () => {
+    const e = await car({ op_ms: undefined })
+      .rt.ready()
+      .catch((x) => x);
+    expect(e.code).toBe("misconfigured");
+    expect(e.message).toContain("mock.pair: its encoder shows steps of 18 degrees, so its run_pair{} command must");
+    // a resolution of whole degrees or finer changes nothing
+    const fine = car({ op_ms: undefined, resolution_deg: 1 });
+    expect(await fine.call("drive", { distance_cm: 10 })).toMatchObject({ reason: "completed" });
+    expect(fine.ops().length).toBeGreaterThan(1);
   });
 });
 
@@ -499,6 +454,39 @@ describe("turn by the heading (rotate)", () => {
     const d = await r.call("turn", { angle_deg: 90, speed_pct: 10 });
     expect(d).toMatchObject({ reason: "stalled", chunks: 1 });
     expect(d.problem).toContain("reversed");
+  });
+
+  test("a turn that ends far from its target is not completed, whatever the device says", async () => {
+    // the device ends after `ends` degrees of heading and answers `reason`
+    const turn = async (angle_deg: number, ends: number, reason: "completed" | "timeout") => {
+      const s = car(ROTATE);
+      const command = s.mock.command.bind(s.mock);
+      s.mock.command = async (d, c, a, signal) => {
+        const r = await command(d, c, c === "rotate" ? { ...a, angle_deg: ends } : a, signal);
+        return c === "rotate" ? { ...r, reason } : r;
+      };
+      return s.call("turn", { angle_deg, speed_pct: 60 });
+    };
+    for (const [asked, ends, reason] of [
+      [90, 300, "timeout"], // the other way round its target until its bound
+      [90, 110, "completed"],
+      [-90, -40, "completed"],
+      [3, 9, "completed"],
+    ] as const) {
+      const d = await turn(asked, ends, reason);
+      expect(d).toMatchObject({ reason: "stalled", chunks: 1, measured: { heading_change_deg: ends } });
+      expect(d.problem).toContain(`${Math.abs(ends)} degrees along the ${Math.abs(asked)} asked`);
+    }
+    // off by less than a tenth, or than 5 degrees: `measured` says so
+    for (const [asked, ends] of [
+      [90, 82],
+      [90, 98],
+      [10, 6],
+    ] as const) {
+      const d = await turn(asked, ends, "completed");
+      expect(d).toMatchObject({ reason: "completed", measured: { heading_change_deg: ends } });
+      expect(d.problem).toBeUndefined();
+    }
   });
 
   test("a rotate whose bound is not time alone is refused at registration", async () => {
