@@ -440,6 +440,17 @@ describe("turn by the heading (rotate)", () => {
       right_deg: expect.any(Number),
     });
     expect(u.mock.log.map((x) => x.command)).toEqual(["rotate", "brake"]);
+    // one reading that got lost is no silent sensor: it is read once more, for a turn that ended and one cut at the bound
+    for (const options of [ROTATE, { rotate_ms: 500 }]) {
+      const v = car(options);
+      const good = v.mock.values.get("mock.gyro.angle_deg") as () => number;
+      let lost = 0;
+      v.mock.values.set("mock.gyro.angle_deg", () => (v.ops("rotate").length && !lost++ ? null : good()));
+      const done = await v.call("turn", { angle_deg: 90, speed_pct: 20 });
+      expect(lost).toBeGreaterThan(1);
+      expect(done).toMatchObject({ reason: "completed", measured: { source: "gyro" } });
+      expect(done.measured.heading_error).toBeUndefined();
+    }
     // a link that closes keeps its own error
     const c = car(ROTATE);
     const p = c.call("turn", { angle_deg: 180, speed_pct: 10 });

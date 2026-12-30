@@ -435,6 +435,30 @@ describe("wheels with a fine encoder", () => {
       }
   });
 
+  test("a heading that contradicts the move does not excuse a wheel that stayed behind, however long the way", async () => {
+    for (const [share, tool, args, turned] of [
+      [0.82, "drive", { distance_cm: 100 }, -76],
+      [0.88, "drive", { distance_cm: 100 }, -50],
+      [0.8, "arc", { radius_cm: 60, angle_deg: 60 }, 3],
+    ] as const) {
+      const s = car({ count: 1 });
+      const command = s.plant.command.bind(s.plant);
+      s.plant.command = async (d, c, a, signal) => {
+        const r = await command(
+          d,
+          c,
+          { ...a, ...(c === "run_pair" ? { right_deg: +a.right_deg! * share } : {}) },
+          signal,
+        );
+        return c === "run_pair" ? { ...r, measured: { ...r.measured, right_deg: a.right_deg! } } : r;
+      };
+      const d = await s.call(tool, { ...args, speed_pct: 40 });
+      expect(Math.abs(d.measured.heading_change_deg - turned)).toBeLessThan(6);
+      expect([share, d.reason]).toEqual([share, "stalled"]);
+      expect(d.problem).toMatch(/right_deg turned .* degrees asked, and the heading changed by/);
+    }
+  });
+
   test("a wheel that stayed behind is a stall although the device says completed", async () => {
     const s = car({ jam: 1, count: 1, mute: true });
     const command = s.plant.command.bind(s.plant);

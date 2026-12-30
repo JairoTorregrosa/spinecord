@@ -906,6 +906,7 @@ class RuntimeImpl implements LocalRuntime {
         return { angle_deg: (dir * Math.round(asked * 100)) / 100, speed_pct: o.speed };
       },
       judge: async (res, _ran, ops) => {
+        if (at.g.angle === undefined && res.reason !== "stalled") await look(); // one lost reading is no silent sensor
         const now = at.g.angle;
         if (now === undefined) {
           if (res.reason === "stalled") return "stalled";
@@ -980,7 +981,7 @@ class RuntimeImpl implements LocalRuntime {
     const lags = (k: "l" | "r") =>
       `${name[k]} turned ${done(k) * count} of the ${Math.abs(target[k]) * count} degrees asked`;
     const verdict = (): StopReason => {
-      problem = this.unfinished(dt, start!, at!, { l: target.l * count, r: target.r * count }, () => count);
+      problem = this.unfinished(dt, start!, at!, { l: target.l * count, r: target.r * count }, count, () => count);
       return problem ? "stalled" : "completed";
     };
     let asked = { l: 0, r: 0 }; // by the latest operation, signed
@@ -1659,12 +1660,13 @@ class RuntimeImpl implements LocalRuntime {
   }
 
   // CONTRACT §4, Every wheel: why a move whose leading wheel arrived is not done, if it is not. `slack` says how far a
-  // wheel sent some degrees may stay behind.
+  // wheel sent some degrees may stay behind, `count` how much one step of its encoder is.
   private unfinished(
     dt: Drivetrain,
     from: MoveReading,
     to: MoveReading,
     target: { l: number; r: number },
+    count: number,
     slack: (deg: number) => number,
   ): string | undefined {
     const name = { l: "left_deg", r: "right_deg" };
@@ -1677,16 +1679,17 @@ class RuntimeImpl implements LocalRuntime {
     const short = wheels.filter((w) => w.missing > w.slack);
     if (!short.length) return undefined;
     // A device that holds the heading leaves the wheels with different counts on purpose. The robot made the move
-    // when the two together went as far as asked and the heading changed as asked, within what the same slack on
-    // both wheels turns.
+    // when the two together went as far as asked and the heading changed as asked: within what the same slack on
+    // both wheels turns, and never farther off than a turn may end (or than what one count on each wheel turns).
     const sum = (f: (w: (typeof wheels)[number]) => number) => wheels.reduce((n, w) => n + f(w), 0);
     const perDeg = dt.wheel_diameter_cm / (2 * dt.axle_track_cm); // heading per degree between the wheels
     const want = dt.forward_sign * (target.r - target.l) * perDeg;
     const turned = to.g.angle === undefined || from.g.angle === undefined ? undefined : to.g.angle - from.g.angle;
+    const off = Math.max(TURN_OFF_DEG, 0.1 * Math.abs(want), 2 * count * perDeg);
     if (
       turned !== undefined &&
       sum((w) => w.missing) <= sum((w) => w.slack) &&
-      Math.abs(turned - want) <= sum((w) => w.slack) * perDeg
+      Math.abs(turned - want) <= Math.min(off, sum((w) => w.slack) * perDeg)
     )
       return undefined;
     const lags = short.map((w) => `${name[w.k]} turned ${round1(w.done)} of the ${round1(w.asked)} degrees asked`);
@@ -1855,8 +1858,13 @@ class RuntimeImpl implements LocalRuntime {
     const problem =
       run.problem ??
       (run.reason === "completed"
-        ? this.unfinished(dt, { enc: enc0!, g: h0 }, { enc, g: h1 }, { l: L, r: R }, (deg) =>
-            Math.max(WHEEL_SHORT_DEG, 0.1 * deg),
+        ? this.unfinished(
+            dt,
+            { enc: enc0!, g: h0 },
+            { enc, g: h1 },
+            { l: L, r: R },
+            resolutionOf(pair.spec, WHEELS),
+            (deg) => Math.max(WHEEL_SHORT_DEG, 0.1 * deg),
           )
         : undefined);
     return {
