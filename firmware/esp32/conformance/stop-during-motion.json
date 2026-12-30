@@ -217,6 +217,28 @@
       }
     },
     {
+      "send": {
+        "op": "command",
+        "id": 8,
+        "device": "right",
+        "command": "run_time",
+        "args": {
+          "ms": 100,
+          "speed_pct": 30
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 8,
+        "ok": false,
+        "code": "busy",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
       "advance_ms": 800
     },
     {
@@ -231,7 +253,7 @@
     {
       "send": {
         "op": "stop",
-        "id": 8
+        "id": 9
       }
     },
     {
@@ -239,7 +261,7 @@
     },
     {
       "expect": {
-        "id": 8,
+        "id": 9,
         "ok": true,
         "result": {
           "motors_stopped": true

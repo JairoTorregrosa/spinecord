@@ -97,6 +97,9 @@
       }
     },
     {
+      "advance_ms": 250
+    },
+    {
       "expect_nothing": true
     },
     {
@@ -121,8 +124,8 @@
           },
           "measured": {
             "degrees": {
-              "min": 120,
-              "max": 300
+              "min": 250,
+              "max": 430
             },
             "time_limited": {
               "missing": true
@@ -147,8 +150,8 @@
             {
               "channel": "position_deg",
               "value": {
-                "min": 120,
-                "max": 300
+                "min": 250,
+                "max": 430
               }
             },
             {

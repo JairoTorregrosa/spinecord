@@ -37,11 +37,13 @@ struct Body {
   double wall_cm = 100;
   bool wall = true;
   double slip = 0;
+  double right_wheel = 1;  // the right wheel's size, as a share of the left one's
   double hand_rate = 0, hand_left_s = 0;
 
   /** `left`, `right`: wheel speeds in deg/s, positive forward. */
   void step(double left, double right) {
     const double grip = 1 - slip;
+    right *= right_wheel;
     rate = (right - left) * kWheelCm / 2 / kTrackCm * grip;
     if (hand_left_s > 0) rate += hand_rate, hand_left_s -= kStepS;
     heading += rate * kStepS;

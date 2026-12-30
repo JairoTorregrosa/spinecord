@@ -8,7 +8,7 @@ import { join } from "node:path";
 export const TEST_TOKEN = "not-a-secret-test-token";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-type Fields = { [key: string]: Json };
+export type Fields = { [key: string]: Json };
 export type Step =
   | { send: Fields }
   | { send_text: string; repeat?: number }

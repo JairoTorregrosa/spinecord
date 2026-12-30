@@ -11,14 +11,15 @@ constexpr uint64_t kFeedbackAfterUs = 150000;  // the speed control waits for th
 constexpr uint64_t kSpeedWindowUs = 20000;
 constexpr uint64_t kStallMinUs = 300000;
 constexpr uint64_t kSpeedZeroUs = 200000;
+constexpr uint64_t kCoastingUs = 300000;
 }  // namespace
 
-void Wheel::begin(const MotorConfig* c, int index, Hal* hal) {
+void Wheel::begin(const MotorConfig* c, int index, Hal* hal, uint64_t now) {
   *this = Wheel{};
   config = c;
   index_ = index;
   hal_ = hal;
-  tick_us_ = hal->nowUs();
+  tick_us_ = now;
 }
 
 void Wheel::set(Out out, float duty) {
@@ -54,15 +55,16 @@ void Wheel::sense(uint64_t now) {
     } else if (e.last_us - ref_us_ >= kSpeedWindowUs) {
       const int32_t counts = count_ - ref_count_;
       const float seconds = static_cast<float>(e.last_us - ref_us_) * 1e-6f;
-      speed_ = static_cast<float>(degrees(counts)) / seconds;
-      period_us_ = (e.last_us - ref_us_) / static_cast<uint64_t>(std::max(1, std::abs(counts)));
+      speed_ = static_cast<float>(angleOf(counts)) / seconds;
+      period_us_ = (e.last_us - ref_us_) / static_cast<uint64_t>(std::max<int32_t>(1, std::abs(counts)));
       ref_count_ = count_, ref_us_ = e.last_us;
     }
     if ((count_ - best_) * dir_ > 0) best_ = count_, best_us_ = now;
   }
-  if (out_ == Out::Drive) driven_us_ = now;
   // no count for longer than the last period: the shaft is at most this fast
   const uint64_t idle = sc::since(last_us_, now);
+  // a wheel that coasts turns on between two counts: only a long silence says that it stopped
+  if (out_ == Out::Drive || (out_ == Out::Coast && last_us_ != 0 && idle < kCoastingUs)) turning_us_ = now;
   if (have_ref_ && idle > period_us_ && idle > kSpeedWindowUs) {
     const float most = static_cast<float>(config->resolution()) / (static_cast<float>(idle) * 1e-6f);
     if (std::fabs(speed_) > most) speed_ = std::copysign(most, speed_);

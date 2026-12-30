@@ -65,7 +65,8 @@ class Host final : public Hal {
     }
   }
 
-  uint64_t nowUs() override { return now_; }
+  /** A clock moves between two looks at it, also when `#advance` does not. */
+  uint64_t nowUs() override { return now_ + (looks_ < 900 ? ++looks_ : looks_); }
   void random(uint8_t* out, size_t n) override {
     // fixed, and another one for each connection
     for (size_t i = 0; i < n; i++) out[i] = static_cast<uint8_t>(i + 16 * nonces_);
@@ -173,6 +174,7 @@ class Host final : public Hal {
 
   void step() {
     now_ += 1000;
+    looks_ = 0;
     double forward[kMaxMotors] = {0};
     for (int i = 0; i < (attached_ ? c_.motors : 0); i++) {
       host::Shaft& s = shaft_[i];
@@ -185,7 +187,10 @@ class Host final : public Hal {
         const uint64_t t = now_ - 1000 + static_cast<uint64_t>(std::clamp((at - from) / (s.deg - from), 0.0, 1.0) * 1000);
         const int phase = q & 3;
         if (c_.motor[i].quadrature) quad_[i].edge(phase == 1 || phase == 2, phase == 2 || phase == 3, t);
-        else single_[i].edge(high(q), t);
+        else {
+          if (bounce_) single_[i].edge(high(q), t), single_[i].edge(!high(q), t + 60);
+          single_[i].edge(high(q), bounce_ ? t + 150 : t);
+        }
       }
       forward[i] = c_.motor[i].invert ? -s.speed : s.speed;
     }
@@ -223,7 +228,11 @@ class Host final : public Hal {
     } else if (j.equals(key, "pressed") && j.isBool(v)) {
       pressed_ = j.is(v, Type::True);
     } else if (j.equals(key, "right_rated_deg_s") && n > 0 && c_.right >= 0) {
-      shaft_[c_.right].rated = n;  // two motors are never equal; only this program's own tests use it
+      shaft_[c_.right].rated = n;  // this and what follows: only this program's own tests use it
+    } else if (j.equals(key, "right_wheel") && n > 0) {
+      body_.right_wheel = n;
+    } else if (j.equals(key, "bounce") && j.isBool(v)) {
+      bounce_ = j.is(v, Type::True);
     } else if (j.equals(key, "echo_dead") && j.isBool(v)) {
       echo_dead_ = j.is(v, Type::True);
     } else {
@@ -231,10 +240,10 @@ class Host final : public Hal {
     }
   }
 
-  uint64_t now_ = 1000000;
+  uint64_t now_ = 1000000, looks_ = 0;
   int nonces_ = 0;
   std::string names_[kMaxConns], hanging_up_ = "-";
-  bool tagged_ = false, attached_ = false, provisioned_ = false, pressed_ = false, echo_dead_ = false;
+  bool tagged_ = false, attached_ = false, provisioned_ = false, pressed_ = false, echo_dead_ = false, bounce_ = false;
   uint64_t stored_at_ = 0;
   Config c_{};
   float in1_[kMaxMotors] = {}, in2_[kMaxMotors] = {};

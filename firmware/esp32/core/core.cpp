@@ -29,9 +29,9 @@ constexpr float kBrakeS = 0.03f;               // and then this long, times the 
 constexpr float kSlowDownS = 0.25f;            // a rotation slows when it is this far from its end
 constexpr float kDecelS = 0.4f;                // a braked move sheds its rated speed in this time
 constexpr float kCreep = 0.25f;                // of the rated speed: the slowest a move ends at by itself
-constexpr float kSyncGain = 1.5f;              // deg/s per degree one wheel is ahead of the other
-constexpr float kSyncGainWithHeading = 0.3f;   // the heading leads: it also sees wheels that differ
-constexpr float kHeadingGain = 4;              // deg/s per degree off the heading
+constexpr float kSyncGain = 3;                 // deg/s per degree one wheel is ahead of the other
+constexpr float kSyncGainWithHeading = 0.1f;   // the heading leads: it also sees wheels that differ
+constexpr float kHeadingGain = 8;              // deg/s per degree off the heading
 constexpr uint64_t kPingEveryUs = 60 * kMs;
 constexpr int kDebounceTicks = 5;
 constexpr int kMaxReads = 16;
@@ -61,8 +61,9 @@ void Core::begin(const Provision& stored) {
 }
 
 void Core::onConnect(int conn) {
+  now_ = hal_->nowUs();
   Conn& c = conn_[conn];
-  const uint64_t now = hal_->nowUs();
+  const uint64_t now = now_;
   if (stored_.token[0] == '\0' || storing_ || now < blocked_until_us_) {
     hal_->close(conn);
     return;
@@ -102,7 +103,7 @@ void Core::drop(int conn) {
 void Core::endSession(bool close, const char* lastEvent) {
   const int conn = active_;
   if (conn < 0) return;
-  const uint64_t now = hal_->nowUs();
+  const uint64_t now = now_;
   if (attached_)
     for (int i = 0; i < config_.motors; i++) wheel_[i].brake();
   for (Motion& m : motion_) {
@@ -125,6 +126,7 @@ void Core::endSession(bool close, const char* lastEvent) {
 }
 
 void Core::onClosed(int conn) {
+  now_ = hal_->nowUs();
   if (conn_[conn].link == Link::Free) return;  // the core closed it first
   if (conn == active_) endSession(true, nullptr);
   else drop(conn);
@@ -165,8 +167,9 @@ void Core::fail(int conn, bool hasId, int64_t id, const char* code, const char* 
 void Core::onTooLong(int conn) { onLine(conn, "", 0); }
 
 void Core::onLine(int conn, const char* line, size_t n) {
+  now_ = hal_->nowUs();
   if (conn_[conn].link == Link::Free) return;
-  if (conn == active_) heard_us_ = hal_->nowUs();
+  if (conn == active_) heard_us_ = now_;
   const bool parsed = json_.parse(line, n) && json_.is(json_.root(), Json::Type::Object);
   if (parsed) request(conn, json_.root());
   else if (conn != kSerial && conn != active_) refuseHello(conn, false, 0, "the first line must be a hello");
@@ -187,7 +190,7 @@ void Core::request(int conn, Json::Ref root) {
   if (is("abort")) {
     int64_t target;
     if (!json_.isInteger(json_.get(root, "target"), 0, kMaxId, &target)) return;
-    const uint64_t now = hal_->nowUs();
+    const uint64_t now = now_;
     for (Motion& m : motion_)
       if ((m.phase == Phase::Reversing || m.phase == Phase::Driving) && m.conn == conn && m.id == target)
         settle(m, Reason::Preempted, true, now);
@@ -257,7 +260,7 @@ void Core::refuseHello(int conn, bool hasId, int64_t id, const char* why) {
 }
 
 void Core::hello(int conn, Json::Ref root, bool hasId, int64_t id) {
-  const uint64_t now = hal_->nowUs();
+  const uint64_t now = now_;
   if (conn != kSerial) {
     char mac[65], expected[65];
     hmacSha256Hex(stored_.token, strlen(stored_.token), conn_[conn].nonce, 32, expected);
@@ -296,7 +299,7 @@ void Core::advanceBoard(uint64_t now) {
   if (board_ == Board::Releasing && hal_->end()) {
     config_ = next_;
     hal_->begin(config_);
-    for (int i = 0; i < config_.motors; i++) wheel_[i].begin(&config_.motor[i], i, hal_), wheel_[i].coast();
+    for (int i = 0; i < config_.motors; i++) wheel_[i].begin(&config_.motor[i], i, hal_, now), wheel_[i].coast();
     for (int i = 0; i < kMaxSensors; i++) gyro_[i].begin(), sonar_[i] = {}, button_[i] = {};
     pinging_ = -1;
     ping_us_ = now;
@@ -390,7 +393,7 @@ bool Core::readings(Json::Ref request, const char** code) {
                                             {"pressed", nullptr},
                                             {"volts", nullptr},
                                             {"voltage_v", "low", nullptr}};
-  const uint64_t now = hal_->nowUs();
+  const uint64_t now = now_;
   const Json::Ref device = json_.get(request, "device"), wanted = json_.get(request, "channels");
   int index = -1;
   What what = What::Motor;
@@ -543,7 +546,7 @@ Core::Motion* Core::accept(int conn, int64_t id, Kind kind, int n, const int* wh
   m->id = id;
   m->n = n;
   m->brake = true;
-  m->accepted_us = hal_->nowUs();
+  m->accepted_us = now_;
   for (int i = 0; i < n; i++) {
     m->wheel[i] = wheels[i];
     m->from[i] = wheel_[wheels[i]].count();
@@ -599,17 +602,17 @@ void Core::command(int conn, Json::Ref root, int64_t id) {
 }
 
 void Core::motorCommand(int conn, int64_t id, int motor, Json::Ref command, Json::Ref args) {
-  const uint64_t now = hal_->nowUs();
-  const bool degrees = json_.equals(command, "run_degrees"), time = json_.equals(command, "run_time");
+  const uint64_t now = now_;
+  const bool turn = json_.equals(command, "run_degrees"), time = json_.equals(command, "run_time");
   const bool brake = json_.equals(command, "brake"), reset = json_.equals(command, "reset_position");
-  if (!degrees && !time && !brake && !reset)
+  if (!turn && !time && !brake && !reset)
     return fail(conn, true, id, "unsupported", "command: a motor has run_degrees, run_time, brake and reset_position");
   double v[2] = {0, 0};
   bool hold = true, clamped = false;
   float pct = 0;
-  if (degrees || time) {
-    const char* const names[] = {degrees ? "degrees" : "ms", "speed_pct"};
-    if (!arguments(conn, id, args, degrees ? "degrees, speed_pct, brake" : "ms, speed_pct, brake", names, v, 2, &hold)) return;
+  if (turn || time) {
+    const char* const names[] = {turn ? "degrees" : "ms", "speed_pct"};
+    if (!arguments(conn, id, args, turn ? "degrees, speed_pct, brake" : "ms, speed_pct, brake", names, v, 2, &hold)) return;
     if (!speed(conn, id, v[1], time, &pct, &clamped)) return;
     if (time && v[0] < 1) return fail(conn, true, id, "invalid_argument", "args.ms: expected 1 or more");
   } else if (!arguments(conn, id, args, "none", nullptr, nullptr, 0, nullptr)) {
@@ -628,17 +631,17 @@ void Core::motorCommand(int conn, int64_t id, int motor, Json::Ref command, Json
     out_.key("clamped").boolean(false).close('}').close('}');
     return flush(conn);
   }
-  Motion& m = *accept(conn, id, degrees ? Kind::Degrees : Kind::Time, 1, &motor);
+  Motion& m = *accept(conn, id, turn ? Kind::Degrees : Kind::Time, 1, &motor);
   m.speed_pct = pct;
   m.clamped = clamped;
   m.brake = hold;
-  if (degrees) m.target[0] = static_cast<int32_t>(lround(v[0] / w.config->resolution()));
+  if (turn) m.target[0] = static_cast<int32_t>(lround(v[0] / w.config->resolution()));
   else m.target[0] = sign(v[1]), m.run_ms = static_cast<int>(v[0]);
   drive(m, now);
 }
 
 void Core::pairCommand(int conn, int64_t id, Json::Ref command, Json::Ref args) {
-  const uint64_t now = hal_->nowUs();
+  const uint64_t now = now_;
   const bool run = json_.equals(command, "run_pair"), brake = json_.equals(command, "brake");
   const bool rotate = json_.equals(command, "rotate") && config_.heading >= 0;
   if (!run && !brake && !rotate)
@@ -759,33 +762,42 @@ void Core::control(Motion& m, uint64_t now) {
       const float creep = std::min(cruise, std::max(kCreep * 100, c.min_duty_pct + 5) / 100 * c.rated_deg_s);
       want[i] = std::max(creep, std::min(cruise, cruise * slow));
       const Wheel& w = wheel_[m.wheel[i]];
-      ahead[i] = w.degrees((w.count() - m.from[i]) * w.direction());
+      ahead[i] = w.angleOf((w.count() - m.from[i]) * w.direction());
       fastest = std::max(fastest, want[i] / c.rated_deg_s);
     }
     done = m.turn == 0 || left <= std::max(0.0f, rate * (kReactS + kBrakeS * fastest));
   } else {
     done = true;
-    double most = 0;
-    for (int i = 0; i < m.n; i++) most = std::max(most, std::fabs(wheel_[m.wheel[i]].degrees(m.target[i])));
+    double most = 0, share[2] = {0, 0};  // the wheel that travels farther has the share 1
+    // Wheels of different size keep the heading only with different counts: then the pair arrives as one, at its mean.
+    const bool hold = m.hold && gyro_[config_.heading].usable(now);
+    double missing = -1e-6;  // degrees the two wheels still have to turn together
+    for (int i = 0; i < m.n; i++) {
+      const Wheel& w = wheel_[m.wheel[i]];
+      const double target = std::fabs(w.angleOf(m.target[i]));
+      most = std::max(most, target);
+      missing += target - w.angleOf((w.count() - m.from[i]) * sign(m.target[i]));
+    }
     for (int i = 0; i < m.n; i++) {
       Wheel& w = wheel_[m.wheel[i]];
       const int32_t progress = (w.count() - m.from[i]) * sign(m.target[i]);
-      if (!m.arrived[i] && progress >= std::abs(m.target[i])) {
+      if (!m.arrived[i] && (hold ? missing <= 0 : progress >= std::abs(m.target[i]))) {
         m.arrived[i] = true;
         if (m.brake) w.brake();
         else w.coast();
       }
       done = done && m.arrived[i];
-      if (m.target[i] == 0) continue;
-      const double share = std::fabs(w.degrees(m.target[i])) / most;  // of the wheel that travels farther
-      ahead[i] = w.degrees(progress) / share;
-      const float rated = w.config->rated_deg_s;
-      float lead = m.speed_pct / 100 * rated;
-      if (m.brake) {
-        const float remaining = static_cast<float>(std::max(0.0, most - ahead[i]));
-        lead = std::min(lead, std::max(std::min(lead, kCreep * rated), std::sqrt(2 * rated / kDecelS * remaining)));
-      }
-      want[i] = lead * static_cast<float>(share);
+      share[i] = std::fabs(w.angleOf(m.target[i])) / most;
+      if (m.target[i] != 0) ahead[i] = w.angleOf(progress) / share[i];
+    }
+    // one speed for the pair, so that slowing down does not turn the robot
+    const double front = hold ? (ahead[0] + ahead[1]) / 2 : std::max(ahead[0], ahead[1]);
+    const float remaining = static_cast<float>(std::max(0.0, most - front));
+    for (int i = 0; i < m.n && !done; i++) {
+      const float rated = wheel_[m.wheel[i]].config->rated_deg_s;
+      const float cruise = m.speed_pct / 100 * rated;
+      const float slow = std::max(std::min(cruise, kCreep * rated), std::sqrt(2 * rated / kDecelS * remaining));
+      want[i] = (m.brake ? std::min(cruise, slow) : cruise) * static_cast<float>(share[i]);
     }
   }
 
@@ -826,7 +838,7 @@ void Core::finish(Motion& m, uint64_t now) {
   }
   out_.key("measured").open('{');
   double moved[2];
-  for (int i = 0; i < m.n; i++) moved[i] = wheel_[m.wheel[i]].degrees(wheel_[m.wheel[i]].count() - m.from[i]);
+  for (int i = 0; i < m.n; i++) moved[i] = wheel_[m.wheel[i]].angleOf(wheel_[m.wheel[i]].count() - m.from[i]);
   if (m.kind == Kind::Rotate) out_.key("angle_deg").num(heading(now) - m.heading);
   if (m.n == 2) out_.key("left_deg").num(moved[0]).key("right_deg").num(moved[1]);
   else out_.key("degrees").num(moved[0]);
@@ -842,7 +854,7 @@ void Core::finish(Motion& m, uint64_t now) {
 }
 
 void Core::stop(int conn, int64_t id) {
-  const uint64_t now = hal_->nowUs();
+  const uint64_t now = now_;
   StopWait* wait = nullptr;
   for (StopWait& s : stop_)
     if (!s.used) wait = &s;
@@ -933,7 +945,8 @@ void Core::senseAll(uint64_t now) {
 }
 
 void Core::tick() {
-  const uint64_t now = hal_->nowUs();
+  now_ = hal_->nowUs();
+  const uint64_t now = now_;
   if (attached_) senseAll(now);
   for (Motion& m : motion_)
     if (m.phase != Phase::Free) advance(m, now);

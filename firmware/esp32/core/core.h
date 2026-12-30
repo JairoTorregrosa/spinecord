@@ -20,7 +20,7 @@ class Wheel {
  public:
   enum class Out : uint8_t { Coast, Brake, Drive };
 
-  void begin(const MotorConfig* config, int index, Hal* hal);
+  void begin(const MotorConfig* config, int index, Hal* hal, uint64_t now);
   void sense(uint64_t now);
   void brake() { set(Out::Brake, 0); }
   void coast() { set(Out::Coast, 0); }
@@ -30,12 +30,12 @@ class Wheel {
   void run(float speed, uint64_t now);
   /** No count forward in the time 3 counts should take at that speed, 300 ms at least. */
   bool stalledAt(float speed, uint64_t now) const;
-  /** Time since the motor was last driven or counted. */
-  uint64_t quietUs(uint64_t now) const { return since(last_us_ > driven_us_ ? last_us_ : driven_us_, now); }
+  /** Time since the wheel last turned, as far as its encoder can tell: counted, driven, or left to coast. */
+  uint64_t quietUs(uint64_t now) const { return since(last_us_ > turning_us_ ? last_us_ : turning_us_, now); }
 
   int32_t count() const { return count_; }
-  double degrees(int32_t counts) const { return counts * config->resolution(); }
-  double position() const { return degrees(count_ - zero_); }
+  double angleOf(int32_t counts) const { return counts * config->resolution(); }
+  double position() const { return angleOf(count_ - zero_); }
   void resetPosition() { zero_ = count_; }
   float speed() const { return speed_; }
   float power() const { return out_ == Out::Drive ? duty_ * static_cast<float>(dir_) : 0; }
@@ -53,7 +53,7 @@ class Wheel {
   float duty_ = 0;  // percent, never negative
   int dir_ = 1;     // of the last drive: the sign of a single-channel encoder's counts
   int32_t raw_ = 0, count_ = 0, zero_ = 0, best_ = 0;
-  uint64_t last_us_ = 0, driven_us_ = 0, start_us_ = 0, best_us_ = 0, tick_us_ = 0;
+  uint64_t last_us_ = 0, turning_us_ = 0, start_us_ = 0, best_us_ = 0, tick_us_ = 0;
   // speed from the time between two counts at least 20 ms apart
   bool have_ref_ = false;
   int32_t ref_count_ = 0;
@@ -181,6 +181,7 @@ class Core {
   double heading(uint64_t now) const { return gyro_[config_.heading].heading(now); }
 
   Hal* const hal_;
+  uint64_t now_ = 0;  // read once per event, so that no time within one is later than another
   Provision stored_{};
   Conn conn_[kMaxConns];
   int active_ = -1;
