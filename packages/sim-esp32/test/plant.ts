@@ -3,9 +3,9 @@
 import { TEST_TOKEN, type Fields, type Peer } from "../../../firmware/esp32/conformance/run";
 import { Board } from "../board";
 import { MAX_CONNS, SERIAL, type Hal } from "../hal";
-import { Robot, type Body, type MotorNature } from "../robot";
+import { GEAR_MOTOR, Robot, type Body, type MotorNature } from "../robot";
 
-const RATED: MotorNature = { rated_deg_s: 1200, dead_pct: 15, tau_ms: 80, coast_ms: 600, brake_ms: 60 };
+const RATED: MotorNature = { ...GEAR_MOTOR, rated_deg_s: 1200, dead_pct: 15 };
 const WHEEL_CM = 6.5,
   TRACK_CM = 13.8,
   HAND_MS = 200;

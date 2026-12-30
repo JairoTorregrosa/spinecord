@@ -994,7 +994,10 @@ class RuntimeImpl implements LocalRuntime {
     const lags = (k: "l" | "r") =>
       `${name[k]} turned ${done(k) * count} of the ${Math.abs(target[k]) * count} degrees asked`;
     const verdict = (): StopReason => {
-      problem = this.unfinished(dt, start!, at!, { l: target.l * count, r: target.r * count }, count, () => count);
+      const deg = { l: target.l * count, r: target.r * count };
+      problem =
+        this.unfinished(dt, start!, at!, deg, count, () => count) ??
+        this.headingOff(dt, start!, at!, { l: o.left, r: o.right }, count);
       return problem ? "stalled" : "completed";
     };
     let asked = { l: 0, r: 0 }; // by the latest operation, signed
@@ -1697,10 +1700,7 @@ class RuntimeImpl implements LocalRuntime {
     // when the two together went as far as asked and the heading changed as asked: within what the same slack on
     // both wheels turns, and never farther off than a turn may end (or than what one count on each wheel turns).
     const sum = (f: (w: (typeof wheels)[number]) => number) => wheels.reduce((n, w) => n + f(w), 0);
-    const perDeg = dt.wheel_diameter_cm / (2 * dt.axle_track_cm); // heading per degree between the wheels
-    const want = dt.forward_sign * (target.r - target.l) * perDeg;
-    const turned = to.g.angle === undefined || from.g.angle === undefined ? undefined : to.g.angle - from.g.angle;
-    const off = Math.max(TURN_OFF_DEG, 0.1 * Math.abs(want), 2 * count * perDeg);
+    const { perDeg, want, turned, off } = this.headingOf(dt, from, to, target, count);
     if (
       turned !== undefined &&
       sum((w) => w.missing) <= sum((w) => w.slack) &&
@@ -1713,6 +1713,30 @@ class RuntimeImpl implements LocalRuntime {
         ? ""
         : `, and the heading changed by ${round1(turned)} degrees where ${round1(want)} was asked`;
     return `${lags.join(" and ")}${heading}: a wheel is blocked, slips or turns slower than the other.`;
+  }
+
+  // What wheel targets ask of the heading, what a declared heading channel says it did (undefined without a reading)
+  // and how far apart the two may be.
+  private headingOf(
+    dt: Drivetrain,
+    from: MoveReading,
+    to: MoveReading,
+    target: { l: number; r: number },
+    count: number,
+  ) {
+    const perDeg = dt.wheel_diameter_cm / (2 * dt.axle_track_cm); // heading per degree between the wheels
+    const want = dt.forward_sign * (target.r - target.l) * perDeg;
+    const turned = to.g.angle === undefined || from.g.angle === undefined ? undefined : to.g.angle - from.g.angle;
+    return { perDeg, want, turned, off: Math.max(TURN_OFF_DEG, 0.1 * Math.abs(want), 2 * count * perDeg) };
+  }
+
+  // CONTRACT §4, Every wheel: no wheel is short, and the declared heading says that the robot did not turn as asked.
+  private headingOff(...a: Parameters<RuntimeImpl["headingOf"]>): string | undefined {
+    const { want, turned, off } = this.headingOf(...a);
+    if (turned === undefined || Math.abs(turned - want) <= off) return undefined;
+    const [, from, to] = a;
+    const way = (k: "l" | "r") => round1(to.enc[k] - from.enc[k]);
+    return `the wheels arrived (left_deg ${way("l")}, right_deg ${way("r")}) and the heading changed by ${round1(turned)} degrees where ${round1(want)} was asked, more than ${round1(off)} off: a wheel slipped or went too far, the robot was pushed, or the profile's wheel_diameter_cm or axle_track_cm is not this robot's.`;
   }
 
   private async lookAt(pair: Entry, gyro: { entry: Entry; channel: string } | undefined): Promise<MoveReading> {
@@ -1870,17 +1894,15 @@ class RuntimeImpl implements LocalRuntime {
     const { enc, g: h1 } = after!;
     const measured = this.moveMeasured(dt, { enc: enc0!, g: h0 }, { enc, g: h1 }, declared);
     if (run.failure) throw this.endedMove(run.failure.error, measured, run.chunks);
+    const count = resolutionOf(pair.spec, WHEELS);
+    const move = [dt, { enc: enc0!, g: h0 }, { enc, g: h1 }, { l: L, r: R }, count] as const;
+    const arrived = run.reason === "completed" && !run.problem;
+    const short = arrived ? this.unfinished(...move, (deg) => Math.max(WHEEL_SHORT_DEG, 0.1 * deg)) : undefined;
     const problem =
       run.problem ??
-      (run.reason === "completed"
-        ? this.unfinished(
-            dt,
-            { enc: enc0!, g: h0 },
-            { enc, g: h1 },
-            { l: L, r: R },
-            resolutionOf(pair.spec, WHEELS),
-            (deg) => Math.max(WHEEL_SHORT_DEG, 0.1 * deg),
-          )
+      (arrived
+        ? // fine encoders say the wheels did what was asked: the heading alone does not take that back
+          (short ?? this.headingOff(...move))
         : run.reason === "timeout" && run.chunks
           ? countedNothing({ left_deg: L, right_deg: R }, measured)
           : undefined);
@@ -1889,7 +1911,7 @@ class RuntimeImpl implements LocalRuntime {
         requested,
         applied,
         measured,
-        ...clampFields(problem && run.reason === "completed" ? "stalled" : run.reason, clamps, run.clamped),
+        ...clampFields(short ? "stalled" : run.reason, clamps, run.clamped),
         ...(run.readings ? { readings: run.readings } : {}),
         ...(problem ? { problem } : {}),
         ...(note ? { note } : {}),

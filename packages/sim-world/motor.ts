@@ -9,6 +9,11 @@ export interface MotorModel {
   coast_ms: number;
   /** A braked one too; 0 = it stops at once, where the brake came. */
   brake_ms: number;
+  /**
+   * Within this fraction of full speed of the commanded one the shaft runs at it exactly. Default SETTLE_FRACTION.
+   * 0 for a motor whose controller sets its power anew every step: it would answer each small change without a lag.
+   */
+  settle?: number;
 }
 /** What the driver does with the motor. */
 export type MotorDrive = { run: number; full?: number } | "brake" | "coast";
@@ -40,7 +45,7 @@ export function motorStep(
   if (typeof how === "object") {
     const vt = how.run,
       e0 = v0 - vt,
-      eps = SETTLE_FRACTION * rate;
+      eps = (model.settle ?? SETTLE_FRACTION) * rate;
     if (Math.abs(e0) <= eps) return { v: vt, d: vt * t };
     if (how.full !== undefined) {
       // Saturated: the full-power lag toward vp, until it crosses vt at ts.
