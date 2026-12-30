@@ -115,6 +115,7 @@ What the network can and cannot do:
 
 - A client without the token cannot drive the robot or stop one that drives.
 - Nothing is encrypted: whoever is on the same network can read the traffic, and could change it on its way.
+- The board does not prove that it is the board. Whoever answers as `car.local` in its place is sent the wiring and can invent every answer, and by passing on what your board asks it can get your computer's proof and drive the robot. The token itself is never sent.
 - Anyone on the network can keep new clients out. After 5 wrong tokens in a row the board refuses every new TCP connection for 10 seconds, yours included, and whoever sent them can go on; so can someone who only opens connections and leaves no place free. A client that is already connected keeps the robot, and the USB cable always works.
 
 So use a network whose people you trust, not a public one. Without a network the whole protocol works over USB, and there no token is asked for.
