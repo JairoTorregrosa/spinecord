@@ -92,9 +92,27 @@ describe("a family only the registry knows", () => {
     expect(() => at([{ source: "ev3", robot: "toy.json" }])).toThrow("robots[0].robot");
   });
 
+  test("a field of another driver in an entry is refused, whatever its source", () => {
+    const at = (entry: object) => () => load("--config", file("c.json", { robots: [entry] }));
+    const ev3 = { robot: EXAMPLE.robot };
+    const ssh = { host: "h", user: "robot" };
+    expect(at({ ...ev3, source: "robot", ssh, install_bridge: true })).toThrow(
+      'robots[0].ssh is not a field of a robot of driver "ev3" (source, robot, id): remove it, or correct source',
+    );
+    expect(at({ ...ev3, source: "ev3", install_bridge: true })).toThrow("robots[0].install_bridge is not a field");
+    expect(at({ source: "robot", robot: "toy.json", address: "a", ssh })).toThrow(
+      'robots[0].ssh is not a field of a robot of driver "toy-wire" (source, robot, id, address)',
+    );
+    expect(at({ ...ev3, source: "twin", world: EXAMPLE.world, sead: 3 })).toThrow(
+      'robots[0].sead is not a field of a robot of source "twin" (source, robot, id, world, seed)',
+    );
+    expect(at({ source: "pages", robot: EXAMPLE.pages, seed: 3 })).toThrow("robots[0].seed is not a field");
+    expect(at({ ...ev3, source: "ev3dev", ssh, install_bridge: true, id: "a" })).not.toThrow();
+  });
+
   test("the help, the doctor and --print-add know it", async () => {
     const help = usage(WITH_TOY);
-    expect(help).toContain("(ev3, esp32, toy; absent: ev3)");
+    expect(help).toContain("(ev3, toy; absent: ev3)");
     expect(help).toContain("  --toy-wire <robot.json>        a toy on a wire\n    --wire <where> ");
     expect(help).toContain('{"source": "toy-wire", "robot": path, "address": s},');
     expect(help).toContain('A robot file of driver "toy" is {driver, hardware: {wheels}, profile, pair}.');
@@ -119,7 +137,7 @@ describe("a family only the registry knows", () => {
   test("no page takes the name of its provider", async () => {
     await running(load("--twin", TOY, "--pages"), async (fleet) => {
       const url = fleet.pages!.url;
-      expect(await (await fetch(url)).text()).toContain('<meta name="spinecord-reserved" content="ev3 sim esp32 toy">');
+      expect(await (await fetch(url)).text()).toContain('<meta name="spinecord-reserved" content="ev3 sim toy">');
       const page = await fakePage({ url, robot: "pages", name: "toy" });
       expect((await page.closed).reason).toBe('name "toy" is reserved for the robot\'s own devices');
     });
@@ -136,11 +154,13 @@ describe("refused at start", () => {
   });
   test("a driver no one has, or the name of a way to reach a family", () => {
     const of = (driver: unknown) => loading("--robot", file("d.json", { ...TOY_FILE, driver }));
-    expect(of("boat")).toThrow('driver "boat" is not a robot family of this server (ev3, esp32, toy)');
+    expect(of("boat")).toThrow('driver "boat" is not a robot family of this server (ev3, toy)');
     expect(of("ev3dev")).toThrow('a way to reach the family "ev3", chosen with --ev3dev');
     expect(of(3)).toThrow("driver must be a non-empty string");
     expect(() => loadConfig(["--robot", TOY])).toThrow(
-      'driver "toy" is not a robot family of this server (ev3, esp32)',
+      `driver "toy" is not a robot family of this server (${familiesOf(DRIVERS)
+        .map((f) => f.id)
+        .join(", ")})`,
     );
   });
   test("a driver's flag without a robot of that driver, and two robots its flags would hold for", () => {
@@ -159,6 +179,21 @@ describe("refused at start", () => {
       '"S4" is not one of left_motor, right_motor',
     );
     expect(of({ twin: { ...TOY_FILE.twin, body: { front_cm: -1 } } })).toThrow("twin.body.front_cm");
+  });
+  test("left_right without a pair, in a family whose files have one; another family says it freely", () => {
+    const unconfirmed = ["left_right"];
+    const { pair: _, ...single } = JSON.parse(readFileSync(EXAMPLE.robot, "utf8"));
+    delete single.profile.drivetrain;
+    expect(loading("--twin", file("single.json", { ...single, twin: { unconfirmed } }))).toThrow(
+      "this file has no pair",
+    );
+    const { pair: __, ...boat } = TOY_FILE;
+    const { drivetrain: ___, ...profile } = boat.profile;
+    const pairless = WITH_TOY.map((d) =>
+      d.family.id === "toy" ? { ...d, family: { ...d.family, keys: ["hardware"] } } : d,
+    );
+    const path = file("boat.json", { ...boat, profile, twin: { toy: { lights: 1 }, unconfirmed } });
+    expect(loadConfig(["--twin", path], pairless).robots).toMatchObject([{ unconfirmed }]);
   });
   test("--view of a twin the 3D page has no body for", () => {
     expect(loading("--twin", TOY, "--view")).toThrow('no body for a robot of driver "toy"');

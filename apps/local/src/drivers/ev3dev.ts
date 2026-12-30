@@ -78,6 +78,7 @@ export const ev3dev: Driver<Ev3devSource> = {
       installBridge: flags["install-bridge"] === true,
     };
   },
+  fields: ["ssh", "install_bridge"],
   fromEntry({ ssh, install_bridge }, c) {
     if (!isObj(ssh) || typeof ssh.host !== "string" || typeof ssh.user !== "string")
       throw new Error(`${c.at("ssh")} must be {"host": string, "user": string, "port"?, "identity_file"?}`);

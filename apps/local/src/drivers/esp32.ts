@@ -149,6 +149,7 @@ export const esp32: Driver<Esp32Source> = {
       token: readToken(file === undefined ? undefined : c.path(file, "token-file"), c.at("token-file")),
     };
   },
+  fields: ["address", "token_file"],
   fromEntry({ address, token_file }, c) {
     return {
       address: whereItIs(address, "address", c),

@@ -152,6 +152,8 @@ export interface Driver<S extends HardwareSource = HardwareSource> {
   example?: string;
   flags: Record<string, FlagSpec>;
   fromFlags(flags: Record<string, unknown>, c: OptionsContext): Omit<S, keyof HardwareSource>;
+  /** Its own fields in an entry of a config file; any other besides source, robot and id ends the start. */
+  fields: readonly string[];
   fromEntry(entry: Record<string, unknown>, c: OptionsContext): Omit<S, keyof HardwareSource>;
   /** Why one process drives only one robot of this driver. Absent: any number. */
   single?: string;

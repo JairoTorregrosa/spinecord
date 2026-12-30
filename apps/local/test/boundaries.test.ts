@@ -89,6 +89,32 @@ test("only a test reads the firmware's transcripts, and the ESP32 packages stand
   expect(r.text).toContain("BOUNDARY: 2 problem(s)");
 });
 
+test("a family nobody has written down is under the same rules", () => {
+  const from = (path: string) => `import { x } ${FROM} "${path}";\n`;
+  const up = (...to: string[]) => ["..", ...to].join("/");
+  const r = check({
+    ...TREE,
+    "packages/driver-boat/a.ts": from(up("runtime", "runtime")) + from(up("driver-ev3", "provider")),
+    "packages/sim-boat/a.ts":
+      from(up("driver-boat", "a")) + from(up("sim-world", "world")) + from(up("driver-ev3", "a")),
+    "packages/sim-world/world.ts": from(up("sim-boat", "a")),
+    "packages/runtime/b.ts": from(up("driver-boat", "a")),
+    "apps/local/src/config.ts":
+      from(up("..", "..", "packages", "driver-boat", "a")) + from(up("..", "..", "packages", "sim-world", "world")),
+  });
+  expect(r.code).toBe(1);
+  for (const problem of [
+    "packages/driver-boat/a.ts:1: packages/driver-boat must not import runtime",
+    "packages/driver-boat/a.ts:2: packages/driver-boat must not import driver-ev3",
+    "packages/sim-boat/a.ts:3: packages/sim-boat must not import driver-ev3",
+    "packages/sim-world/world.ts:1: packages/sim-world must not import sim-boat",
+    "packages/runtime/b.ts:1: packages/runtime must not import driver-boat",
+    "apps/local/src/config.ts:1: only an adapter in apps/local/src/drivers imports driver-boat",
+  ])
+    expect(r.text).toContain(problem);
+  expect(r.text).toContain("BOUNDARY: 6 problem(s)");
+});
+
 test("the bridge page may import the EV3 driver; apps/local may import the bridge page", () => {
   const r = check({
     ...TREE,
