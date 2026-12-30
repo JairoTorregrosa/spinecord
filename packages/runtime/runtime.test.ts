@@ -1411,6 +1411,15 @@ describe("drivetrain", () => {
     s.mock.stalled = true;
     expect((await s.call("drive", { distance_cm: 10 })).reason).toBe("stalled");
   });
+  test("what the device would check after a stall is in the problem of a move on fine encoders too", async () => {
+    const s = setup();
+    s.mock.stalled = true;
+    const run = s.mock.command.bind(s.mock);
+    s.mock.command = async (...a) => ({ ...(await run(...a)), check: "Look at the wire." });
+    expect((await s.call("drive", { distance_cm: 10 })).problem).toContain("Look at the wire.");
+    const arm = { device: "mock.arm", command: "run_degrees", args: { degrees: 90, speed_pct: 30 } };
+    expect((await s.call("command_device", arm)).problem).toContain("Look at the wire.");
+  });
   test("max_command_ms ends a move with reason timeout", async () => {
     const s = setup({ limits: { max_command_ms: 1000 } });
     const d = await s.call("drive", { distance_cm: 90, speed_pct: 10 });
