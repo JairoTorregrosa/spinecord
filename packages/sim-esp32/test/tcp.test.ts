@@ -88,7 +88,7 @@ test("another client with the token takes over: the first one's move ends braked
   const list = second.provider.devices();
   expect(await going).toMatchObject({ reason: "preempted" });
   await list;
-  expect(first.down).toEqual([expect.stringContaining("another client with its token took over")]);
+  expect(first.down).toEqual([expect.stringContaining("another server drives this robot")]);
   const x = sim.world.pose.x;
   await second.provider.read("esp32.pair");
   expect(Math.abs(sim.world.pose.x - x)).toBeLessThan(0.01);

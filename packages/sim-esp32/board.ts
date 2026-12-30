@@ -321,7 +321,15 @@ export class Board {
     if (conn === this.active && this.state !== "ready" && this.state !== "idle")
       return this.fail(conn, id, "busy", "the hello before this one is not answered yet");
 
-    this.endSession(this.active !== conn);
+    if (r.polite !== undefined && typeof r.polite !== "boolean")
+      return this.fail(conn, id, "invalid_argument", "polite: expected true or false");
+    const another = this.active >= 0 && this.active !== conn;
+    if (another && r.polite === true) {
+      this.fail(conn, id, "busy", "another client drives this robot");
+      return this.drop(conn);
+    }
+
+    this.endSession(another, another ? "taken_over" : undefined);
     const c = this.conns[conn]!;
     if (c.link === "free") return; // it stopped reading while its commands were answered
     c.since_us = this.now;

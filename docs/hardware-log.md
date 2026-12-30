@@ -76,7 +76,7 @@ The car of `deployments/example/robots/car.json`, wired as `firmware/esp32/READM
 | the watchdog **[hw]** | `kill -STOP` of the server during a 100 cm `drive`; then, another time, the access point switched off | the wheels brake within about 1 s; after `kill -CONT` or with the network back the robot is `online` by itself | ☐ |
 | `kill -9` of the server **[hw]** | during a 100 cm `drive` | the connection closes and the wheels brake at once | ☐ |
 | motor supply off mid-drive **[hw]** | the switch | the move ends `stalled`; the link stays `online` | ☐ |
-| two servers **[hw]** | start a second one with the same token | the first goes `offline`, naming another client as a cause | ☐ |
+| two servers **[hw]** | start a second one with the same token | the first goes `offline` and says that another server drives the robot; the second drives undisturbed for a minute; the first is `online` again within a few seconds of the second's end | ☐ |
 
 ## Log
 

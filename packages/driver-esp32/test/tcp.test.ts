@@ -84,7 +84,7 @@ const answer = (id: number, reason = "completed") => ({
 test("the hello answers the nonce with the token's HMAC, never the token, and carries the configuration", async () => {
   const { provider, heard } = await board();
   expect((await provider.devices()).map((d) => d.id)).toEqual(["esp32.left"]);
-  expect(heard[0]).toEqual({ op: "hello", id: 1, mac: token.answer(NONCE), config: CONFIG as any });
+  expect(heard[0]).toEqual({ op: "hello", id: 1, mac: token.answer(NONCE), polite: false, config: CONFIG as any });
 });
 
 test("answers in pieces, and several in one packet", async () => {
@@ -207,9 +207,36 @@ test("a link that dies while a command runs ends it at once, and the next call o
   const e = await failure(run(provider));
   expect(e.code).toBe("robot_offline");
   expect(e.retryable).toBe(true);
-  expect(down).toEqual([expect.stringContaining("another client with its token took over")]);
+  expect(down).toEqual([expect.stringContaining("the board restarted")]);
   expect((await run(provider)).reason).toBe("completed");
   expect(links).toBe(2);
+});
+
+test("only the first hello takes the board from who has it; a refused one says who has it", async () => {
+  let free = true;
+  const { provider, heard } = await board(
+    (m, say, socket) => {
+      if (m.op !== "command") return;
+      say({ ev: "taken_over" });
+      socket.end();
+      free = false;
+    },
+    {
+      hello: (m) =>
+        free
+          ? { id: m.id, ok: true, result: { ...READY, devices: [{ name: "left", kind: "motor" }] } }
+          : { id: m.id, ok: false, code: "busy", message: "another client drives this robot" },
+    },
+  );
+  for (let i = 0; i < 3; i++) {
+    const e = await failure(run(provider));
+    expect([e.code, e.message]).toEqual(["robot_offline", "esp32: another server drives this robot"]);
+    expect(provider.taken).toBe(true);
+  }
+  free = true;
+  await provider.devices();
+  expect(provider.taken).toBe(false);
+  expect(heard.filter((m) => m.op === "hello").map((m) => m.polite)).toEqual([false, true, true, true]);
 });
 
 test("a board that goes silent without closing is given up in under 2 s, and nothing waits longer", async () => {

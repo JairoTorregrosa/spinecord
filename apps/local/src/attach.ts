@@ -28,6 +28,8 @@ export async function greet(robot: LocalRobot, screen: string | undefined, log: 
 export interface HardwareLink {
   runtime: LocalRuntime;
   onClose(cb: (reason: string) => void): void;
+  /** The robot is well, and this link has ended or never held because another server drives it. */
+  taken?(): boolean;
   close(): Promise<void>;
 }
 /**
@@ -45,6 +47,8 @@ export function keepAttached(
   // The link the robot is online through; null while the robot is offline.
   let live: HardwareLink | null = null;
   let ended = false;
+  /** The latest attempt found the robot in the hands of another server. */
+  let taken = false;
   let retry: ReturnType<typeof setTimeout> | null = null;
   /** One attempt nobody waits for: online and `ready`, or the reason in `list_robots` and the next attempt. */
   const attempt = (): void => {
@@ -55,7 +59,8 @@ export function keepAttached(
       },
       (e: unknown) => {
         // a configuration the attempts cannot change by themselves (a bridge of another version on the brick)
-        robot.attachFailed((e as Error).message, e instanceof RuntimeError && e.code === "misconfigured");
+        const person = e instanceof RuntimeError && e.code === "misconfigured";
+        robot.attachFailed((e as Error).message, taken ? "taken" : person ? "person" : undefined);
         o.log("attach_failed", { error: (e as Error).message });
         again();
       },
@@ -70,6 +75,7 @@ export function keepAttached(
     retry.unref?.();
   };
   const connect = async (): Promise<void> => {
+    taken = false;
     const link = await open();
     if (ended) return void (await link.close().catch(() => {}));
     let closed: string | null = null;
@@ -78,6 +84,7 @@ export function keepAttached(
       if (live !== link || ended) return;
       live = null;
       robot.detach(`the link to the robot closed: ${reason}`);
+      if (link.taken?.()) robot.attachFailed(reason, "taken");
       o.log("gone", { why: reason });
       void link.close().catch(() => {});
       again();
@@ -85,6 +92,7 @@ export function keepAttached(
     try {
       await robot.attach(link.runtime);
     } catch (e) {
+      taken = link.taken?.() ?? false;
       await link.close().catch(() => {});
       throw e;
     }

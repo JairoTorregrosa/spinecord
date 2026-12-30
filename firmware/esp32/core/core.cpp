@@ -274,7 +274,16 @@ void Core::hello(int conn, Json::Ref root, bool hasId, int64_t id) {
   if (conn == active_ && board_ != Board::Ready && board_ != Board::Idle)
     return fail(conn, true, id, "busy", "the hello before this one is not answered yet");
 
-  endSession(active_ != conn, nullptr);
+  const Json::Ref polite = json_.get(root, "polite");
+  if (polite != Json::none && !json_.isBool(polite))
+    return fail(conn, true, id, "invalid_argument", "polite: expected true or false");
+  const bool another = active_ >= 0 && active_ != conn;
+  if (another && json_.is(polite, Json::Type::True)) {
+    fail(conn, true, id, "busy", "another client drives this robot");
+    return drop(conn);
+  }
+
+  endSession(another, another ? "taken_over" : nullptr);
   if (conn_[conn].link == Link::Free) return;  // it stopped reading while its commands were answered
   conn_[conn].since_us = now;
   char error[160];

@@ -69,6 +69,11 @@ export interface Esp32ProviderOptions {
   roles?: Record<string, string>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Asked before each hello: may it take the board from a client that drives it? Default: the first hello of this
+   * provider may, and the later ones are polite. Two programs that both took the board back would never let either work.
+   */
+  takeOver?(): boolean;
   /** The link went down, by itself or because this driver gave the board up. */
   onDown?(reason: string): void;
   /** The board does not know this token. */
@@ -97,6 +102,8 @@ function quoted(text: unknown): string {
     .replaceAll('"', "'");
   return `the board says "${plain.length > QUOTE_MAX ? `${plain.slice(0, QUOTE_MAX)}...` : plain}"`;
 }
+/** The board is on and well: another program with its token has it. */
+const TAKEN = "another server drives this robot";
 const NAME = /^[a-z][a-z0-9-]{0,30}$/;
 const NONCE = /^[0-9a-f]{32}$/;
 /** What a motion may measure; anything else a board sends with it is left out. */
@@ -161,6 +168,9 @@ export class Esp32Provider implements Provider {
   private nextId = 1;
   private heard = 0;
   private starved = false;
+  /** The latest link ended, or was refused, because another client drives the board. */
+  taken = false;
+  private greeted = false;
   private specs: DeviceSpec[] = [];
   private readonly listeners = new Set<() => void>();
 
@@ -185,7 +195,7 @@ export class Esp32Provider implements Provider {
   private async open(): Promise<void> {
     const link = ++this.link;
     this.state = "opening";
-    this.starved = false;
+    this.starved = this.taken = false;
     try {
       const greeting = new Promise<Obj>((resolve, reject) => {
         this.greet = resolve;
@@ -214,7 +224,9 @@ export class Esp32Provider implements Provider {
         );
       const mac = hi.auth === true ? this.answer(hi) : undefined;
       this.heard = this.now();
-      const answer = this.request({ op: "hello", mac, config: this.o.config }, HELLO_MS + LINK_MS);
+      const polite = !(this.o.takeOver?.() ?? !this.greeted);
+      this.greeted = true;
+      const answer = this.request({ op: "hello", mac, polite, config: this.o.config }, HELLO_MS + LINK_MS);
       void this.pulse(link); // after the hello: the board takes no other line first
       const hello = await answer;
       const before = JSON.stringify(this.specs);
@@ -255,12 +267,13 @@ export class Esp32Provider implements Provider {
   }
   /** What a closed transport means where the link was: the board closes without a word in several cases. */
   private whyClosed(reason: string): string {
+    if (this.taken) return TAKEN;
     if (this.starved)
       return `the board heard nothing from this computer for ${BOARD_WATCHDOG_MS} ms, braked and closed the link`;
     if (this.greet)
       return `the connection closed before the board said hi (${reason}): it has no token yet (provision it over USB), or it refuses everybody for 10 s after five wrong tokens`;
     if (this.state === "ready")
-      return `the link to the board closed (${reason}): another client with its token took over, or the board restarted, was provisioned again or lost its network`;
+      return `the link to the board closed (${reason}): the board restarted, was provisioned again or lost its network`;
     return `the link to the board closed: ${reason}`;
   }
   private teardown(why: string): void {
@@ -292,6 +305,7 @@ export class Esp32Provider implements Provider {
       this.greet = null;
     }
     if (msg.ev === "watchdog") this.starved = true;
+    if (msg.ev === "taken_over") this.taken = true;
     if (msg.ev !== undefined) return;
     // a refusal without an id ends the link: it is about the hello
     const id = typeof msg.id === "number" ? msg.id : [...this.pending].find(([, p]) => p.op === "hello")?.[0];
@@ -309,6 +323,10 @@ export class Esp32Provider implements Provider {
       );
       this.o.onRefused?.(error);
       return error;
+    }
+    if (msg.code === "busy" && op === "hello") {
+      this.taken = true;
+      return err("robot_offline", TAKEN);
     }
     const [code, what] = CODES.get(msg.code) ?? ["internal", "the board failed"];
     const sensor = msg.code === "sensor_lost" ? `${ESP32}.${this.o.config.heading}: ` : "";
