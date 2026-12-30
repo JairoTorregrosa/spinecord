@@ -322,6 +322,7 @@ function setFocus(id: string | null): void {
   }
   cur = null;
   from = shown = null;
+  stateForHud = null; // the last robot's: its devices have no place in this one's panel
   trail.feed.reset(focus ? driveLimits(focus) : { cm_s: 0, rad_s: 0 });
   const pieces = focus?.world.terrain;
   trail.path.ground = pieces && pieces.length > 0 ? (x, y) => heightAt(pieces, x, y) : null;
