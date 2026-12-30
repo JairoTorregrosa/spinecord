@@ -36,6 +36,7 @@ constexpr uint64_t kPingEveryUs = 60 * kMs;
 constexpr int kDebounceTicks = 5;
 constexpr int kMaxReads = 16;
 constexpr const char* kDefaultName = "esp32";
+constexpr const char* kDeadEcho = "the echo pin does not move: check the sensor's power and wiring";
 constexpr int64_t kMaxId = 9007199254740991;   // the largest whole number every JSON reader keeps
 
 const char* reasonName(int reason) {
@@ -112,7 +113,8 @@ void Core::endSession(bool close, const char* lastEvent) {
     finish(m, now);
   }
   for (StopWait& s : stop_) {
-    if (!s.used) continue;
+    // a stop from the cable, which stays, gets its answer when the wheels are still
+    if (!s.used || s.conn != conn || conn == kSerial) continue;
     s.used = false;
     ok(s.id);
     out_.open('{').key("motors_stopped").boolean(allQuiet(now, kStopQuietUs)).close('}').close('}');
@@ -302,7 +304,6 @@ void Core::advanceBoard(uint64_t now) {
     for (int i = 0; i < config_.motors; i++) wheel_[i].begin(&config_.motor[i], i, hal_, now), wheel_[i].coast();
     for (int i = 0; i < kMaxSensors; i++) gyro_[i].begin(), sonar_[i] = {}, button_[i] = {};
     pinging_ = -1;
-    ping_us_ = now;
     attached_ = true;
     board_ = Board::Probing;
     board_us_ = now;
@@ -362,7 +363,7 @@ void Core::sayReady() {
       steady = steady && state != Gyro::State::Calibrating;
     }
     if (s.type == SensorConfig::Type::Ultrasonic && (!sonar_[i].have || sonar_[i].last.kind == Echo::Kind::Dead))
-      out_.key("error").str("the echo pin never rises: check the sensor's power and wiring");
+      out_.key("error").str(kDeadEcho);
     out_.close('}');
   }
   if (config_.battery) device("battery", "battery").close('}');
@@ -446,11 +447,11 @@ bool Core::readings(Json::Ref request, const char** code) {
         const Sonar& s = sonar_[index];
         const double cm = s.last.width_us / 58.0;
         if (!s.have || s.last.kind == Echo::Kind::Dead)
-          out_.null().key("error").str("the echo pin never rises: check the sensor's power and wiring");
-        else if (s.last.kind == Echo::Kind::Absent || cm < 2 || cm > 400)
-          out_.null().key("error").str("no echo between 2 and 400 cm").key("absent").boolean(true);
+          out_.null().key("error").str(kDeadEcho);
+        else if (s.last.kind == Echo::Kind::Absent || cm > 400)
+          out_.null().key("error").str("no echo from 400 cm or nearer").key("absent").boolean(true);
         else
-          out_.num(cm);
+          out_.num(std::max(cm, 2.0));  // nearer than the sensor can tell is not open space
         break;
       }
       case What::Gyro: {
@@ -722,7 +723,9 @@ void Core::advance(Motion& m, uint64_t now) {
   if (m.phase != Phase::Settling) return;
   const uint64_t age = now - m.settle_us;
   bool over;
-  if (m.kind == Kind::Rotate) {
+  bool stopping = false;  // a stop wants the wheels still, not the heading
+  for (const StopWait& s : stop_) stopping = stopping || s.used;
+  if (m.kind == Kind::Rotate && !stopping) {
     const Gyro& g = gyro_[config_.heading];
     if (m.reason != Reason::SensorLost && g.silent(now)) m.reason = Reason::SensorLost;
     if (std::fabs(g.rate()) >= kTurnCalmRate) m.calm_us = now;
@@ -950,8 +953,10 @@ void Core::tick() {
   if (attached_) senseAll(now);
   for (Motion& m : motion_)
     if (m.phase != Phase::Free) advance(m, now);
+  bool moving = false;  // the commands a stop ended are answered before it
+  for (const Motion& m : motion_) moving = moving || m.phase != Phase::Free;
   for (StopWait& s : stop_) {
-    if (!s.used) continue;
+    if (!s.used || moving) continue;
     const bool quiet = allQuiet(now, kStopQuietUs);
     if (!quiet && now - s.since_us < kStopMaxUs) continue;
     s.used = false;

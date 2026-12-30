@@ -228,8 +228,85 @@
     },
     {
       "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
         "op": "command",
         "id": 6,
+        "device": "right",
+        "command": "run_time",
+        "args": {
+          "ms": 2000,
+          "speed_pct": 60,
+          "brake": false
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 260
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": true,
+        "result": {
+          "reason": "timeout",
+          "clamped": false,
+          "ms": {
+            "min": 0,
+            "max": 3600
+          },
+          "measured": {
+            "time_limited": true
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 7,
+        "device": "right",
+        "channels": ["speed_deg_s"]
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": true,
+        "result": {
+          "readings": [
+            {
+              "channel": "speed_deg_s",
+              "value": 0
+            }
+          ],
+          "t_ms": {
+            "min": 0,
+            "max": 1000000000.0
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 8,
         "device": "pair",
         "command": "run_pair",
         "args": {
@@ -252,7 +329,7 @@
     },
     {
       "expect": {
-        "id": 6,
+        "id": 8,
         "ok": true,
         "result": {
           "reason": "timeout",

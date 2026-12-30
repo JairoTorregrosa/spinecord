@@ -1,0 +1,142 @@
+{
+  "name": "abort-is-of-one-client",
+  "transport": "tcp",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 60,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "expect": {
+        "ev": "hi"
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config",
+        "mac": "$mac"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "proto": 1
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 2,
+        "device": "left",
+        "command": "run_degrees",
+        "args": {
+          "degrees": 360,
+          "speed_pct": 40
+        }
+      }
+    },
+    {
+      "advance_ms": 200
+    },
+    {
+      "world": {
+        "client": "serial"
+      }
+    },
+    {
+      "send": {
+        "op": "abort",
+        "target": 2
+      }
+    },
+    {
+      "advance_ms": 300
+    },
+    {
+      "expect_nothing": true
+    },
+    {
+      "world": {
+        "client": "a"
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 700
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "client": "a",
+        "result": {
+          "reason": "completed",
+          "measured": {
+            "degrees": {
+              "near": 360,
+              "tol": 18
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -118,6 +118,8 @@ class Host final : public Hal {
     return single_[i].read();
   }
   void ping(int i) override {
+    if (now_ < next_ping_) die("two pings less than 50 ms apart: a sensor would hear the other's echo");
+    next_ping_ = now_ + 50000;
     const bool heard = body_.wall && body_.wall_cm <= 400;
     echo_[i].kind = echo_dead_ ? Echo::Kind::Dead : heard ? Echo::Kind::Pulse : Echo::Kind::Absent;
     echo_[i].width_us = heard ? static_cast<uint32_t>(lround(body_.wall_cm * 58)) : 0;
@@ -236,6 +238,12 @@ class Host final : public Hal {
       shaft_[c_.right].rated = n;  // this and what follows: only this program's own tests use it
     } else if (j.equals(key, "right_wheel") && n > 0) {
       body_.right_wheel = n;
+    } else if (j.equals(key, "dead_duty_pct") && n >= 0) {
+      for (host::Shaft& shaft : shaft_) shaft.dead_duty = n / 100;
+    } else if (j.equals(key, "pushed_deg_s") && std::isfinite(n)) {
+      for (host::Shaft& shaft : shaft_) shaft.pushed = n;
+    } else if (j.equals(key, "spin_deg_s") && std::isfinite(n)) {
+      body_.spin = n;
     } else if (j.equals(key, "bounce") && j.isBool(v)) {
       bounce_ = j.is(v, Type::True);
     } else if (j.equals(key, "unread") && j.isBool(v)) {
@@ -259,6 +267,7 @@ class Host final : public Hal {
   SingleEncoder single_[kMaxMotors];
   QuadratureEncoder quad_[kMaxMotors];
   Echo echo_[kMaxSensors] = {};
+  uint64_t next_ping_ = 0;
   uint64_t echo_at_[kMaxSensors] = {}, sampled_[kMaxSensors] = {};
   GyroIs gyro_ = GyroIs::Ok;
 };

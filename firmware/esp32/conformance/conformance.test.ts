@@ -1,9 +1,19 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildHost, findCompiler, HostPeer } from "./host.ts";
-import { mismatch, runTranscript, transcripts, type Fields, type Json, type Step, type Transcript } from "./run.ts";
+import {
+  mismatch,
+  runTranscript,
+  TEST_TOKEN,
+  transcripts,
+  type Fields,
+  type Json,
+  type Step,
+  type Transcript,
+} from "./run.ts";
 
 const cxx = findCompiler();
 if (!cxx && process.env.SPINECORD_REQUIRE_CXX === "1")
@@ -197,6 +207,160 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         ...pressed(3, true),
       ],
     });
+  });
+
+  test("a motor that needs 35 % of its power to turn arrives at every speed", async () => {
+    for (const speed_pct of [10, 15, 20, 25, 40])
+      await after(
+        car,
+        [{ world: { dead_duty_pct: 35 } }],
+        { device: "left", command: "run_degrees", args: { degrees: 360, speed_pct } },
+        2500,
+        [{ id: 2, result: { reason: "completed", measured: { degrees: { near: 360, tol: 18 } } } }],
+      );
+  });
+
+  test("a blocked wheel is off when PROTOCOL.md says, 40 ms of settling included", async () => {
+    for (const speed_pct of [5, 10, 30, 60]) {
+      const count_ms = (18 / ((speed_pct / 100) * 1200)) * 1000;
+      await after(
+        car,
+        [{ world: { block: "left" } }],
+        { device: "left", command: "run_time", args: { ms: 2000, speed_pct } },
+        1200,
+        [
+          {
+            id: 2,
+            result: {
+              reason: "stalled",
+              ms: { min: Math.max(300, 3 * count_ms), max: Math.max(3 * count_ms, 1.5 * count_ms + 450) + 50 },
+            },
+          },
+        ],
+      );
+    }
+  });
+
+  test("a wheel that somebody keeps turning bounds the reversing brake to 200 ms and the stop to 800 ms", () => {
+    const power = (id: number, value: Json): Step[] => [
+      { send: { op: "read", id, device: "left", channels: ["power_pct"] } },
+      { expect: { id, result: { readings: [{ value }] } } },
+    ];
+    const left = (id: number, command: string, args: Fields): Step => ({
+      send: { op: "command", id, device: "left", command, args },
+    });
+    return run({
+      name: "pushed",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        left(2, "run_time", { ms: 200, speed_pct: -30, brake: false }),
+        { advance_ms: 210 },
+        { expect: { id: 2 } },
+        { world: { pushed_deg_s: -600 } },
+        left(3, "run_degrees", { degrees: 360, speed_pct: 30 }),
+        { advance_ms: 190 },
+        ...power(4, 0),
+        { advance_ms: 20 },
+        ...power(5, { min: 15, max: 100 }),
+        { send: { op: "stop", id: 6 } },
+        { advance_ms: 790 },
+        { expect: { id: 3, result: { reason: "preempted" } } },
+        { expect_nothing: true },
+        { advance_ms: 20 },
+        { expect: { id: 6, result: { motors_stopped: false } } },
+      ],
+    });
+  });
+
+  const angle = (id: number, value: Json): Step[] => [
+    { send: { op: "read", id, device: "gyro", channels: ["angle_deg"] } },
+    { expect: { id, result: { readings: [{ value }] } } },
+  ];
+  const beats = (n: number): Step[] =>
+    Array.from({ length: n }, (): Step[] => [{ advance_ms: 500 }, { send: { op: "hb" } }]).flat();
+
+  test("a slow turn of a robot whose wheels are still is a turn, not a bias", () =>
+    run({
+      name: "turntable",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { spin_deg_s: 2 } },
+        ...beats(10),
+        ...angle(2, { near: 10, tol: 0.5 }),
+      ],
+    }));
+
+  test("the heading does not guess what happened while the gyro was silent", () =>
+    run({
+      name: "hole",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { spin_deg_s: 40 } },
+        ...beats(1),
+        { world: { gyro: "silent" } },
+        ...beats(2),
+        { world: { gyro: "ok" } },
+        ...beats(1),
+        ...angle(2, { near: 40, tol: 1 }),
+      ],
+    }));
+
+  test("a robot that spins steadily when it connects does not take its rate for the bias", () =>
+    run({
+      name: "spinning",
+      config: car,
+      steps: [
+        { world: { spin_deg_s: 40 } },
+        { send: { op: "hello", id: 1, config: "$config" } },
+        { advance_ms: 950 },
+        { expect: { id: 1, result: { warnings: [{ contains: "still" }] } } },
+        ...angle(2, null),
+      ],
+    }));
+
+  const macOf = (token: string, line: string | null) =>
+    createHmac("sha256", token)
+      .update((JSON.parse(line ?? "{}") as { nonce: string }).nonce)
+      .digest("hex");
+  const answers = async (peer: HostPeer) => {
+    const lines: string[] = [];
+    for (let line = await peer.next(); line !== null; line = await peer.next()) lines.push(line);
+    return lines.join("\n");
+  };
+
+  test("a mac wrong in one character, whichever, is wrong", async () => {
+    for (let at = 0; at < 64; at++) {
+      const peer = new HostPeer(program, "tcp");
+      const mac = macOf(TEST_TOKEN, await peer.next());
+      const wrong = mac.slice(0, at) + (mac[at] === "0" ? "1" : "0") + mac.slice(at + 1);
+      await peer.send(JSON.stringify({ op: "hello", id: 1, mac: wrong, config: car }));
+      expect(await answers(peer)).toContain("unauthorized");
+      await peer.close();
+    }
+  });
+
+  test("a token longer than a SHA-256 block opens the board, and no hello is taken while it is stored", async () => {
+    for (const length of [64, 65, 128]) {
+      const token = "t".repeat(length);
+      const peer = new HostPeer(program, "serial");
+      const given = { ssid: "example", password: "", name: "car", token };
+      await peer.send(JSON.stringify({ op: "provision", id: 1, ...given }));
+      await peer.send(JSON.stringify({ op: "hello", id: 2, config: car }));
+      expect(await answers(peer)).toContain('"busy"');
+      await peer.advance(100);
+      expect(await answers(peer)).toContain('"provisioned":true');
+      await peer.world('{"client":"a"}');
+      await peer.send(JSON.stringify({ op: "hello", id: 3, mac: macOf(token, await peer.next()), config: car }));
+      await peer.advance(800);
+      expect(await answers(peer)).toContain('"id":3,"ok":true');
+      await peer.close();
+    }
   });
 
   for (const transport of ["tcp", "serial"] as const)
