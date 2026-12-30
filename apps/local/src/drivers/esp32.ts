@@ -115,8 +115,9 @@ export const ESP32_FAMILY: RobotFamily = {
   keys: ["hardware", "pair", "address"],
   help: {
     shape: `{driver: "${ESP32}", hardware, profile, pair?, address?, twin?, description?, name?}`,
-    notes: `Its hardware says which pin of the board does what (firmware/esp32/README.md, and
-deployments/example/robots/car.json); the board's token is never in the file.`,
+    notes: `Its
+hardware says which pin of the board does what (firmware/esp32/README.md; deployments/example/robots/car.json is
+one); the board's token is never in the file.`,
   },
   parse: parseEsp32File,
   twin,
