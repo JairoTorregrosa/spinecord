@@ -1,0 +1,298 @@
+{
+  "name": "push-beside-a-stall",
+  "config": {
+    "bounds": {
+      "max_speed_pct": 30,
+      "max_op_ms": 3000
+    },
+    "hardware": {
+      "motors": {
+        "left": {
+          "in1": 25,
+          "in2": 26,
+          "encoder": {
+            "pin": 34,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        },
+        "right": {
+          "in1": 27,
+          "in2": 33,
+          "encoder": {
+            "pin": 35,
+            "counts_per_rev": 20
+          },
+          "rated_deg_s": 1200
+        }
+      },
+      "sensors": {
+        "front": {
+          "type": "hc-sr04",
+          "trig": 23,
+          "echo": 32
+        },
+        "gyro": {
+          "type": "mpu6050",
+          "sda": 21,
+          "scl": 22
+        }
+      }
+    },
+    "pair": {
+      "left": "left",
+      "right": "right"
+    },
+    "heading": "gyro"
+  },
+  "steps": [
+    {
+      "send": {
+        "op": "hello",
+        "id": 1,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 1,
+        "ok": true
+      }
+    },
+    {
+      "world": {
+        "block": "both"
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 2,
+        "device": "pair",
+        "command": "run_pair",
+        "args": {
+          "left_deg": 720,
+          "right_deg": 486,
+          "speed_pct": 10
+        }
+      }
+    },
+    {
+      "advance_ms": 850
+    },
+    {
+      "expect": {
+        "id": 2,
+        "ok": true,
+        "result": {
+          "reason": "stalled"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 100
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 3,
+        "device": "right",
+        "command": "run_time",
+        "args": {
+          "ms": 2000,
+          "speed_pct": 10
+        }
+      }
+    },
+    {
+      "advance_ms": 580
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 4,
+        "device": "right",
+        "channels": ["power_pct"]
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "result": {
+          "readings": [
+            {
+              "value": {
+                "near": 60,
+                "tol": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "advance_ms": 270
+    },
+    {
+      "expect": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "reason": "stalled"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 100
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 5,
+        "device": "left",
+        "command": "run_time",
+        "args": {
+          "ms": 2000,
+          "speed_pct": 10
+        }
+      }
+    },
+    {
+      "advance_ms": 580
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 6,
+        "device": "left",
+        "channels": ["power_pct"]
+      }
+    },
+    {
+      "expect": {
+        "id": 6,
+        "result": {
+          "readings": [
+            {
+              "value": {
+                "near": 15,
+                "tol": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "advance_ms": 270
+    },
+    {
+      "expect": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "reason": "stalled"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 100
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 7,
+        "device": "right",
+        "command": "run_time",
+        "args": {
+          "ms": 2000,
+          "speed_pct": 10
+        }
+      }
+    },
+    {
+      "advance_ms": 580
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 8,
+        "device": "right",
+        "channels": ["power_pct"]
+      }
+    },
+    {
+      "expect": {
+        "id": 8,
+        "result": {
+          "readings": [
+            {
+              "value": {
+                "near": 15,
+                "tol": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "advance_ms": 270
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": true,
+        "result": {
+          "reason": "stalled"
+        }
+      }
+    },
+    {
+      "send": {
+        "op": "hb"
+      }
+    },
+    {
+      "advance_ms": 100
+    }
+  ]
+}
