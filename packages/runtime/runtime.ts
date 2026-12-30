@@ -908,10 +908,10 @@ class RuntimeImpl implements LocalRuntime {
       judge: async (res, _ran, ops) => {
         const now = at.g.angle;
         if (now === undefined) {
-          if (res.reason !== "timeout") return res.reason === "stalled" ? "stalled" : "completed";
+          if (res.reason === "stalled") return "stalled";
           const error = rerr(
             "device_offline",
-            `${at.g.error}, so what is missing of the turn is not known, and a turn that began on the heading never goes on by the wheels.`,
+            `${at.g.error}, so where the turn ended is not known, and a turn that began on the heading is never judged or continued by the wheels.`,
           );
           throw await this.brokenTurn(error, pair, ops, async () => measured());
         }
