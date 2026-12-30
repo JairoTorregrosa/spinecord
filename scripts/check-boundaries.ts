@@ -40,37 +40,90 @@ const KINDS = ["packages", "apps", "firmware"] as const;
 // unit → units it must not import (ARCHITECTURE.md dependency direction). A unit is `packages/<name>`, `apps/<name>`
 // or `firmware/<board>`. No package imports an app and firmware imports no other unit, whatever this table says.
 const FORBIDDEN: Record<string, string[]> = {
-  "packages/protocol": ["driver-ev3", "driver-ev3dev", "sim-world", "sim-ev3", "runtime", "page-hub"].map(
+  "packages/protocol": [
+    "driver-ev3",
+    "driver-ev3dev",
+    "driver-esp32",
+    "sim-world",
+    "sim-ev3",
+    "sim-esp32",
+    "runtime",
+    "page-hub",
+  ].map((p) => `packages/${p}`),
+  "packages/driver-ev3": ["driver-ev3dev", "driver-esp32", "sim-world", "sim-ev3", "sim-esp32", "runtime"].map(
     (p) => `packages/${p}`,
   ),
-  "packages/driver-ev3": ["driver-ev3dev", "sim-world", "sim-ev3", "runtime"].map((p) => `packages/${p}`),
-  "packages/driver-ev3dev": ["driver-ev3", "sim-world", "sim-ev3", "runtime"].map((p) => `packages/${p}`),
-  "packages/sim-world": ["driver-ev3", "driver-ev3dev", "sim-ev3", "runtime"].map((p) => `packages/${p}`),
-  "packages/sim-ev3": ["driver-ev3dev", "runtime"].map((p) => `packages/${p}`),
-  "packages/runtime": ["driver-ev3", "driver-ev3dev", "sim-world", "sim-ev3", "page-hub"].map((p) => `packages/${p}`),
+  "packages/driver-ev3dev": ["driver-ev3", "driver-esp32", "sim-world", "sim-ev3", "sim-esp32", "runtime"].map(
+    (p) => `packages/${p}`,
+  ),
+  "packages/driver-esp32": ["driver-ev3", "driver-ev3dev", "sim-world", "sim-ev3", "sim-esp32", "runtime"].map(
+    (p) => `packages/${p}`,
+  ),
+  "packages/sim-world": ["driver-ev3", "driver-ev3dev", "driver-esp32", "sim-ev3", "sim-esp32", "runtime"].map(
+    (p) => `packages/${p}`,
+  ),
+  "packages/sim-ev3": ["driver-ev3dev", "driver-esp32", "sim-esp32", "runtime"].map((p) => `packages/${p}`),
+  "packages/sim-esp32": ["driver-ev3", "driver-ev3dev", "sim-ev3", "runtime"].map((p) => `packages/${p}`),
+  "packages/runtime": [
+    "driver-ev3",
+    "driver-ev3dev",
+    "driver-esp32",
+    "sim-world",
+    "sim-ev3",
+    "sim-esp32",
+    "page-hub",
+  ].map((p) => `packages/${p}`),
   // the page hub talks to pages and to the runtime only through protocol's types and the Provider interface
-  "packages/page-hub": ["driver-ev3", "driver-ev3dev", "sim-world", "sim-ev3", "runtime"].map((p) => `packages/${p}`),
+  "packages/page-hub": [
+    "driver-ev3",
+    "driver-ev3dev",
+    "driver-esp32",
+    "sim-world",
+    "sim-ev3",
+    "sim-esp32",
+    "runtime",
+  ].map((p) => `packages/${p}`),
   // the LEGO parts map is data and a loader: it stands on nothing else
-  "packages/lego-parts": ["protocol", "driver-ev3", "driver-ev3dev", "sim-world", "sim-ev3", "runtime", "page-hub"].map(
-    (p) => `packages/${p}`,
-  ),
+  "packages/lego-parts": [
+    "protocol",
+    "driver-ev3",
+    "driver-ev3dev",
+    "driver-esp32",
+    "sim-world",
+    "sim-ev3",
+    "sim-esp32",
+    "runtime",
+    "page-hub",
+  ].map((p) => `packages/${p}`),
   // the bridge page speaks EV3 bytes and nothing else; apps/local builds and serves it, not the other way round
   "apps/robot-page": [
-    ...["protocol", "driver-ev3dev", "sim-world", "sim-ev3", "runtime"].map((p) => `packages/${p}`),
+    ...["protocol", "driver-ev3dev", "driver-esp32", "sim-world", "sim-ev3", "sim-esp32", "runtime"].map(
+      (p) => `packages/${p}`,
+    ),
     "apps/local",
   ],
   // the 3D view draws what apps/local sends it: three.js and its own message types, nothing of a runtime or a driver
   "apps/twin-view": [
-    ...["protocol", "driver-ev3", "driver-ev3dev", "sim-world", "sim-ev3", "runtime", "page-hub"].map(
-      (p) => `packages/${p}`,
-    ),
+    ...[
+      "protocol",
+      "driver-ev3",
+      "driver-ev3dev",
+      "driver-esp32",
+      "sim-world",
+      "sim-ev3",
+      "sim-esp32",
+      "runtime",
+      "page-hub",
+    ].map((p) => `packages/${p}`),
     "apps/local",
     "apps/robot-page",
     "apps/peripheral-page",
   ],
   // the peripheral page speaks the page protocol and nothing else: protocol's types, never a runtime or the hub
   "apps/peripheral-page": [
-    ...["driver-ev3", "driver-ev3dev", "sim-world", "sim-ev3", "runtime", "page-hub"].map((p) => `packages/${p}`),
+    ...["driver-ev3", "driver-ev3dev", "driver-esp32", "sim-world", "sim-ev3", "sim-esp32", "runtime", "page-hub"].map(
+      (p) => `packages/${p}`,
+    ),
     "apps/local",
     "apps/robot-page",
   ],
@@ -79,7 +132,9 @@ const FORBIDDEN: Record<string, string[]> = {
 // Inside apps/local a robot family is known only to its adapter (apps/local/src/drivers): the rest of its src reaches a
 // robot through the registry. The files here are the exceptions, one EV3 thing each: the bridge page's socket is an
 // EV3 transport, and the 3D view draws the simulated brick.
-const FAMILY_PACKAGES = ["driver-ev3", "driver-ev3dev", "sim-ev3"].map((p) => `packages/${p}`);
+const FAMILY_PACKAGES = ["driver-ev3", "driver-ev3dev", "driver-esp32", "sim-ev3", "sim-esp32"].map(
+  (p) => `packages/${p}`,
+);
 const FAMILY_FILES = ["hid-bridge.ts", "view.ts"].map((f) => `apps/local/src/${f}`);
 const knowsFamilies = (rel: string): boolean =>
   !rel.startsWith("apps/local/src/") || rel.startsWith("apps/local/src/drivers/") || FAMILY_FILES.includes(rel);
@@ -147,6 +202,8 @@ for (const unit of units) {
           problems.push(`${rel}:${i + 1}: only an adapter in apps/local/src/drivers imports ${name} (${spec})`);
         else if (unit.startsWith("firmware/"))
           problems.push(`${rel}:${i + 1}: ${unit} must not import ${to} (${spec})`);
+        else if (kind === "firmware" && !isTest(rel))
+          problems.push(`${rel}:${i + 1}: only a test reads the firmware (${spec})`);
         else if (unit.startsWith("packages/") && kind === "apps")
           problems.push(`${rel}:${i + 1}: ${unit} must not import an app (${spec})`);
         else if (FORBIDDEN[unit]?.includes(to))

@@ -1,0 +1,9 @@
+{
+  "name": "@spinecord/sim-esp32",
+  "private": true,
+  "type": "module",
+  "module": "index.ts",
+  "scripts": {
+    "test": "bun test"
+  }
+}

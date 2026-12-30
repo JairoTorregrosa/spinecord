@@ -74,6 +74,21 @@ test("firmware imports no other unit, and its C++ is read for use-specific terms
   expect(term.text).toContain("firmware/board/core.cpp:1: use-specific term");
 });
 
+test("only a test reads the firmware's transcripts, and the ESP32 packages stand apart from the EV3's", () => {
+  const run = ["..", "..", "firmware", "board", "run"].join("/");
+  const ev3 = ["..", "driver-ev3", "provider"].join("/");
+  const r = check({
+    ...TREE,
+    "firmware/board/run.ts": "export const run = 1;\n",
+    "packages/driver-esp32/a.ts": `import { run } ${FROM} "${run}";\nimport { provider } ${FROM} "${ev3}";\n`,
+    "packages/driver-esp32/a.test.ts": `import { run } ${FROM} "${run}";\n`,
+  });
+  expect(r.code).toBe(1);
+  expect(r.text).toContain("packages/driver-esp32/a.ts:1: only a test reads the firmware");
+  expect(r.text).toContain("packages/driver-esp32/a.ts:2: packages/driver-esp32 must not import driver-ev3 ");
+  expect(r.text).toContain("BOUNDARY: 2 problem(s)");
+});
+
 test("the bridge page may import the EV3 driver; apps/local may import the bridge page", () => {
   const r = check({
     ...TREE,

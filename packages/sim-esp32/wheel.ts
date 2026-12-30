@@ -1,0 +1,140 @@
+// One motor on the board: what it is told and what its encoder says, in the motor's own forward direction. A port of
+// firmware/esp32/core/wheel.cpp, constant by constant: the same transcripts hold both.
+import { countsPerTurn, DEFAULT_MIN_DUTY_PCT, type MotorHardware } from "../driver-esp32/src/board-config";
+import type { Hal } from "./hal";
+
+const INTEGRAL_S = 0.4; // an error of the rated speed adds full power in this time
+const INTEGRAL_MAX = 60; // percent
+const FEEDBACK_AFTER_US = 150_000; // the speed control waits for the motor's own rise
+const SPEED_WINDOW_US = 20_000;
+const STALL_MIN_US = 300_000;
+const SPEED_ZERO_US = 200_000;
+const COASTING_US = 300_000;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+export class Wheel {
+  stalled = false;
+  readonly resolution: number;
+  readonly signed: boolean;
+  readonly rated: number;
+  readonly min_duty: number;
+  count = 0;
+  /** 1 or -1: where it was last told to turn. */
+  direction = 1;
+  speed = 0; // deg/s, signed
+  private out: "coast" | "brake" | "drive" = "coast";
+  private duty = 0;
+  private raw = 0;
+  private zero = 0;
+  private best = 0;
+  private best_us = 0;
+  private start_us = 0;
+  private last_us = 0;
+  private turning_us = 0;
+  private ref: { count: number; us: number } | null = null;
+  private period_us = 0;
+  private integral = 0;
+
+  constructor(
+    readonly name: string,
+    private readonly c: MotorHardware,
+    private readonly index: number,
+    private readonly hal: Hal,
+    private tick_us: number,
+  ) {
+    this.resolution = 360 / countsPerTurn(c.encoder);
+    this.signed = "a" in c.encoder;
+    this.rated = c.rated_deg_s;
+    this.min_duty = c.min_duty_pct ?? DEFAULT_MIN_DUTY_PCT;
+  }
+  angleOf(counts: number): number {
+    return counts * this.resolution;
+  }
+  position(): number {
+    return this.angleOf(this.count - this.zero);
+  }
+  resetPosition(): void {
+    this.zero = this.count;
+  }
+  power(): number {
+    return this.out === "drive" ? this.duty * this.direction : 0;
+  }
+  /** Time since the wheel last turned, as far as its encoder can tell: counted, driven, or left to coast. */
+  quietUs(now: number): number {
+    return Math.max(0, now - Math.max(this.last_us, this.turning_us));
+  }
+
+  private set(out: Wheel["out"], duty: number): void {
+    this.out = out;
+    this.duty = duty;
+    // slow decay: one input high, the other low for `duty` of the period, so speed follows duty and 0 is a brake
+    const [in1, in2] = out === "brake" ? [1, 1] : out === "drive" ? [1, 1 - duty / 100] : [0, 0];
+    if (this.direction < 0 !== (this.c.invert ?? false)) this.hal.drive(this.index, in2, in1);
+    else this.hal.drive(this.index, in1, in2);
+  }
+  brake(): void {
+    this.set("brake", 0);
+  }
+  coast(): void {
+    this.set("coast", 0);
+  }
+  /** Starts driving toward `dir`: the speed control and the stall clock start over. */
+  start(dir: 1 | -1, now: number): void {
+    this.direction = dir;
+    this.start_us = this.best_us = now;
+    this.best = this.count;
+    this.integral = 0;
+  }
+  sense(now: number): void {
+    const e = this.hal.encoder(this.index);
+    let moved = e.count - this.raw;
+    this.raw = e.count;
+    if (moved !== 0) {
+      // a single channel only says that the shaft turned: its direction is the commanded one, or the last one
+      if (!this.signed) moved *= this.direction;
+      else if (this.c.invert) moved = -moved;
+      this.count += moved;
+      this.last_us = e.last_us;
+      if (!this.ref) this.ref = { count: this.count, us: e.last_us };
+      else if (e.last_us - this.ref.us >= SPEED_WINDOW_US) {
+        const counts = this.count - this.ref.count;
+        const us = e.last_us - this.ref.us;
+        this.speed = (this.angleOf(counts) / us) * 1e6;
+        this.period_us = Math.floor(us / Math.max(1, Math.abs(counts)));
+        this.ref = { count: this.count, us: e.last_us };
+      }
+      if ((this.count - this.best) * this.direction > 0) {
+        this.best = this.count;
+        this.best_us = now;
+      }
+    }
+    const idle = Math.max(0, now - this.last_us);
+    // a wheel that coasts turns on between two counts: only a long silence says that it stopped
+    if (this.out === "drive" || (this.out === "coast" && this.last_us !== 0 && idle < COASTING_US))
+      this.turning_us = now;
+    if (this.ref && idle > this.period_us && idle > SPEED_WINDOW_US) {
+      // no count for longer than the last period: the shaft is at most this fast
+      const most = (this.resolution / idle) * 1e6;
+      if (Math.abs(this.speed) > most) this.speed = Math.sign(this.speed) * most;
+    }
+    if (this.ref && idle > Math.max(this.out === "drive" ? SPEED_ZERO_US : 60_000, 2 * this.period_us)) {
+      this.speed = 0;
+      this.ref = null;
+      this.period_us = 0;
+    }
+  }
+  /** One control step at `speed` deg/s (above 0) toward the direction of start(). */
+  run(speed: number, now: number): void {
+    const dt = Math.min((now - this.tick_us) * 1e-6, 0.01);
+    this.tick_us = now;
+    if (now - this.start_us > FEEDBACK_AFTER_US) {
+      const error = (speed - this.speed * this.direction) / this.rated;
+      this.integral = clamp(this.integral + (error * 100 * dt) / INTEGRAL_S, -INTEGRAL_MAX, INTEGRAL_MAX);
+    }
+    this.set("drive", clamp(Math.max(this.min_duty, (speed / this.rated) * 100) + this.integral, 0, 100));
+  }
+  /** No count forward in the time 3 counts should take at that speed, 300 ms at least. */
+  stalledAt(speed: number, now: number): boolean {
+    return Math.max(0, now - this.best_us) > Math.max(STALL_MIN_US, ((3 * this.resolution) / speed) * 1e6);
+  }
+}
