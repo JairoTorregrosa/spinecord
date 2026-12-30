@@ -15,25 +15,51 @@ import { buildDevices, cableTo, type BrickMount } from "./devices";
 import { buildDrive } from "./drive";
 import { Occupancy } from "./layout";
 import { loadReal } from "./meshes";
-import type { Look } from "./look";
-import type { RobotMeta, RobotState } from "./messages";
+import { lookOf, type Look } from "./look";
+import type { RobotBody, RobotModel } from "./bodies";
+import { contactShadow } from "./contact-shadow";
+import { byPort, ev3Meta, portOf, type Ev3Meta } from "./ev3-ports";
 import { boxOf, disposeKit, makeKit, mergeKit, orient, P, pointOf } from "./parts";
-
-export { P };
-
-export interface RobotModel {
-  group: THREE.Group;
-  /** The robot's own camera (the phone when there is one, else the front), robot frame: where, and a point it looks at. */
-  eye: { pos: THREE.Vector3; look: THREE.Vector3 };
-  /** Height of the tallest part, cm. */
-  height: number;
-  update(s: RobotState, tachos: Record<string, number>, timeS: number): void;
-  dispose(): void;
-}
 
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-export function buildRobot(meta: RobotMeta, look: Look): RobotModel {
+/** What a motor that does not drive moves, as the look builds it. */
+const MOVES: Record<Look["motors"][number]["attachment"], string> = {
+  axle: "eje",
+  arm: "brazo",
+  lift: "elevador",
+  turntable: "plataforma",
+  gripper: "pinza",
+};
+/** What each motor port does on this robot ("oruga izq."). */
+function rolesOf(meta: Ev3Meta, look: Look): Record<string, string> {
+  const roles: Record<string, string> = Object.fromEntries(look.motors.map((m) => [m.port, MOVES[m.attachment]]));
+  // the drive motors say what they turn, as the build has it: tracks, wheels, or nothing (a build without a drive)
+  const turns = look.drive === "tracks" ? "oruga" : look.drive === "wheels" ? "rueda" : null;
+  if (meta.drivetrain && turns) {
+    roles[meta.drivetrain.left] = `${turns} izq.`;
+    roles[meta.drivetrain.right] = `${turns} der.`;
+  }
+  return roles;
+}
+
+/** An EV3 as its look assembles it. */
+export const ev3Body: RobotBody = {
+  words: {
+    kind: "EV3",
+    panel: "Ladrillo EV3",
+    camera: "📱 Cámara del robot",
+    sound: "tonos del ladrillo y voz del altavoz simulado",
+  },
+  port: portOf,
+  build(robot) {
+    const meta = ev3Meta(robot),
+      look = lookOf(meta);
+    return buildRobot(meta, look);
+  },
+};
+
+function buildRobot(meta: Ev3Meta, look: Look): RobotModel {
   const group = new THREE.Group();
   group.name = `robot ${meta.id}`;
   const kit = makeKit(group);
@@ -122,42 +148,23 @@ export function buildRobot(meta: RobotMeta, look: Look): RobotModel {
   for (const b of acc.boxes) occ.add(b);
   const devices = buildDevices(kit, meta, look, mount, occ);
 
-  // a soft contact shadow under the body: the sun's shadow alone leaves the robot floating
-  const shadowTex = kit.keep(contactShadowTexture());
-  const len = body.front_cm + body.back_cm + 5,
-    wid = 2 * body.half_width_cm + 5;
-  const shadow = new THREE.Mesh(
-    kit.keep(new THREE.PlaneGeometry(len, wid)),
-    kit.live(
-      kit.keep(
-        new THREE.MeshBasicMaterial({
-          color: 0x000000,
-          alphaMap: shadowTex,
-          transparent: true,
-          opacity: 0.6,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-        }),
-      ),
-    ),
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.copy(P((body.front_cm - body.back_cm) / 2, 0, 0.02));
-  shadow.raycast = () => {}; // the floor under the robot stays the floor for the hand
-  shadow.renderOrder = -1;
-  group.add(shadow);
+  contactShadow(kit, body);
 
   mergeKit(kit);
   // the real meshes come after: the robot is drawn now from its procedural parts, each replaced as its mesh arrives
   let alive = true;
   void loadReal(kit, () => alive);
 
+  const roles = rolesOf(meta, look);
   return {
     group,
     eye: acc.eye,
+    // from the front when a phone looks ahead, where its face reads
+    azimuth: look.phone && Math.cos((look.phone.yaw * Math.PI) / 180) > 0.5 ? -135 : -32,
+    role: (device) => roles[portOf(device)] ?? "",
     height: Math.max(acc.height, devices.height, box.max.z + 1),
-    update(s, tachos, timeS) {
+    update(s, turned, timeS) {
+      const tachos = byPort(turned);
       drive.update(tachos);
       brick.update(s, timeS);
       acc.update(s, timeS);
@@ -169,25 +176,4 @@ export function buildRobot(meta: RobotMeta, look: Look): RobotModel {
       disposeKit(kit);
     },
   };
-}
-
-/** A soft dark rounded rectangle on a transparent field (as an alpha map: white is shadow). */
-function contactShadowTexture(): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 192;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#000";
-  g.fillRect(0, 0, c.width, c.height);
-  g.filter = "blur(14px)";
-  g.fillStyle = "#fff";
-  g.beginPath();
-  g.roundRect(34, 30, 188, 132, 26);
-  g.fill();
-  g.filter = "blur(4px)";
-  g.fillStyle = "#ddd";
-  g.beginPath();
-  g.roundRect(52, 44, 152, 104, 16);
-  g.fill();
-  return new THREE.CanvasTexture(c);
 }

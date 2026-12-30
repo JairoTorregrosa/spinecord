@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Look } from "./look";
-import type { RobotMeta } from "./messages";
+import type { Ev3Meta } from "./ev3-ports";
 import { BEAM, CASTER, MOTOR, MODULE, SMALL_WHEEL, TRACKS, wheelFor } from "./dims";
 import { largeMotor, type MotorPart } from "./motors";
 import { P, type Kit } from "./parts";
@@ -36,7 +36,7 @@ const GAP = MODULE / 2;
 /** Half the large motor's width. */
 const MOTOR_HALF = (MOTOR.large.max[1] - MOTOR.large.min[1]) / 2;
 
-export function buildDrive(kit: Kit, meta: RobotMeta, look: Look): Drive {
+export function buildDrive(kit: Kit, meta: Ev3Meta, look: Look): Drive {
   const { mats, keep, group } = kit;
   const body = meta.world.body;
   const d = meta.drivetrain;
@@ -280,7 +280,7 @@ export function buildDrive(kit: Kit, meta: RobotMeta, look: Look): Drive {
 }
 /** No drive: the robot stands on a base, a frame of beams lying flat on the floor as long and wide as the body,
  *  two layers (along, then across) so the holes of the top layer face up for what stands on it. */
-function standingBase(kit: Kit, meta: RobotMeta): Drive {
+function standingBase(kit: Kit, meta: Ev3Meta): Drive {
   const b = meta.world.body;
   const { mats } = kit;
   const len = b.front_cm + b.back_cm,

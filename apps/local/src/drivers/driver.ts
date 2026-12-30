@@ -4,8 +4,8 @@
 // ../attach, never ../config or ../sources (they import the registry).
 import { familyId, type RobotFileBase } from "../../../../packages/protocol/robot-file";
 import type { Limits, Provider } from "../../../../packages/protocol/types";
-import type { SimBrick } from "../../../../packages/sim-ev3/brick";
 import type { WorldHost } from "../../../../packages/sim-world/world-provider";
+import type { BodyName, PanelState, RobotMeta, RobotState } from "../../../twin-view/src/messages";
 import type { Log } from "../attach";
 import type { BridgePageFiles, BridgeServer } from "../hid-bridge";
 import type { LocalRobot } from "../robot";
@@ -50,16 +50,38 @@ export interface TwinBody {
   host: WorldHost;
   /** The family's real provider(s) on the simulated device. */
   providers: (Provider | ((limits: Limits) => Provider))[];
-  /** The simulated EV3 the 3D view draws; a family with `FamilyTwin.view` gives it. */
-  brick?: SimBrick;
+  /** What the 3D view shows of it; a family with `FamilyTwin.body` gives it. */
+  view?: TwinView;
+}
+/** One tone a twin played: Hz, ms, percent. */
+export interface Tone {
+  hz: number;
+  ms: number;
+  volume: number;
+}
+/**
+ * A twin as the 3D view sees it, besides the world it is in: what it has, and what of it moves or reads something.
+ * Watching changes nothing: no call here spends the world's noise or alters what the robot reads.
+ */
+export interface TwinView {
+  /** What it has now (a world loaded later may plug other devices in). */
+  meta(): Pick<RobotMeta, "drivetrain" | "motors" | "sensors">;
+  /** Runs the physics up to the clock, and says what every device does. */
+  peek(): Pick<RobotState, "motors" | "sensors" | "battery">;
+  /** From how far its distance sensor hears an echo, cm. */
+  echo_cm: number;
+  /** Its screen, buttons and status light, when it has them. */
+  panel?: { peek(): PanelState; press(button: number, down: boolean): void };
+  /** The tones it played: how many since it was made, and the newest of them. Absent: it has nothing that beeps. */
+  tones?(): { count: number; newest: Tone[] };
 }
 export interface FamilyTwin {
   /** The family's own key in `twin`, and the world extension it is merged into (`extensions.<section>`). */
   section: string;
   /** The words of `twin.unconfirmed` that are this family's (its ports); each changes how the robot moves. */
   parts: readonly string[];
-  /** true when the 3D page has a body for this family's twins; `--view` refuses the others. */
-  view: boolean;
+  /** The model the 3D page draws this family's twins with. Absent: it has none, and `--view` refuses them. */
+  body?: BodyName;
   /**
    * Checks `twin.<section>`, and what `twin.view` holds when a bad look must end the start. Throws
    * `<where>: twin.<field> ...`.

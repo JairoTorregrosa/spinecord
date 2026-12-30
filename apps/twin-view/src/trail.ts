@@ -17,14 +17,14 @@
 // the index, so a stencil that lets each pixel be drawn once keeps the newest part on top where the path crosses
 // itself.
 
+import type { RobotMeta } from "./messages";
+
 /** Distance between points, cm. Jitter under it is skipped. */
 export const STEP_CM = 1;
 /** A step whose centre moved less than this share of the band's half width is a turn in place. */
 const PIVOT_SHARE = 0.25;
 /** Turn in place that adds a point, rad (5°): a pivot's wedge stays round. */
 export const TURN_STEP = (5 * Math.PI) / 180;
-/** Large motor at 100 % speed, deg/s (packages/sim-ev3 LARGE_DEG_S; the page imports only three.js). */
-export const LARGE_DEG_S = 1020;
 /** What a carry may move or turn without being noticed: noise of the pose, cm and rad. */
 const SLACK_CM = 2,
   SLACK_RAD = 0.05;
@@ -53,12 +53,11 @@ export interface TimedPose {
 
 /** The fastest the drivetrain can carry the robot: cm/s of its wheels at full speed, rad/s spinning in place. A
  *  robot without a drive cannot move itself at all. */
-export function driveLimits(d: { wheel_diameter_cm: number; axle_track_cm: number } | null): {
-  cm_s: number;
-  rad_s: number;
-} {
+export function driveLimits(m: Pick<RobotMeta, "drivetrain" | "motors">): { cm_s: number; rad_s: number } {
+  const d = m.drivetrain;
   if (!d) return { cm_s: 0, rad_s: 0 };
-  const cm_s = (LARGE_DEG_S / 360) * Math.PI * d.wheel_diameter_cm;
+  const cm_s =
+    (Math.max(m.motors[d.left]!.max_deg_s, m.motors[d.right]!.max_deg_s) / 360) * Math.PI * d.wheel_diameter_cm;
   return { cm_s, rad_s: (2 * cm_s) / d.axle_track_cm };
 }
 

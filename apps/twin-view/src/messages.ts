@@ -21,6 +21,10 @@ export interface Obstacle extends Box {
   ir_reflectivity?: number;
 }
 
+/** The bodies the page can draw a robot with (src/bodies.ts has one model for each); a robot's family names its own. */
+export const BODY_NAMES = ["ev3"] as const;
+export type BodyName = (typeof BODY_NAMES)[number];
+
 /** How a body looks: the `extensions.view` section of a world file, read by the page (src/look.ts). */
 export type LookSection = Record<string, unknown> | null;
 
@@ -62,10 +66,22 @@ export interface TerrainPiece extends Box {
   rises?: "east" | "west" | "north" | "south";
 }
 
+export type SensorKind = "touch" | "color" | "ultrasonic" | "gyro" | "ir";
+/** A motor of a robot. `gear`: a small brushed gear motor. */
+export interface MotorMeta {
+  kind: "large" | "medium" | "gear";
+  /** How fast it turns with nothing to carry at full power, deg/s: what `speed_pct` is a share of. */
+  max_deg_s: number;
+  /** Slots of the encoder disc on its shaft, when it has one a person can see. */
+  slots?: number;
+}
 export interface RobotMeta {
   id: string;
+  /** Which model draws it. */
+  body: BodyName;
   /** The name the person gave the robot (its robot file's `name`, or --name); null when none. */
   name: string | null;
+  /** The drive as the twin physically rolls; `left` and `right` are device ids of `motors`. */
   drivetrain: {
     left: string;
     right: string;
@@ -73,30 +89,39 @@ export interface RobotMeta {
     axle_track_cm: number;
     forward_sign: 1 | -1;
   } | null;
-  ports: {
-    motors: Partial<Record<"A" | "B" | "C" | "D", "large" | "medium">>;
-    sensors: Partial<Record<"1" | "2" | "3" | "4", "touch" | "color" | "ultrasonic" | "gyro" | "ir">>;
-  };
+  /** What it has, by device id as the tools name it (`ev3.B`, `esp32.left`). */
+  motors: Record<string, MotorMeta>;
+  sensors: Record<string, SensorKind>;
+  /** It has a screen, buttons and a status light (RobotState `panel`). */
+  panel: boolean;
   world: WorldShape;
 }
 
 export interface MotorState {
-  port: "A" | "B" | "C" | "D";
-  type: "large" | "medium" | null;
+  /** null: a port with nothing on it. */
+  kind: MotorMeta["kind"] | null;
+  /** How far its shaft has turned, positive as the tools count it. */
   tacho_deg: number;
   speed_pct: number;
   blocked: boolean;
   coasting: boolean;
 }
 export interface SensorState {
-  port: "1" | "2" | "3" | "4";
-  kind: "touch" | "color" | "ultrasonic" | "gyro" | "ir" | null;
-  mode: number;
+  /** null: a port with nothing on it. */
+  kind: SensorKind | null;
   /**
-   * SI values of the current mode without noise, as the tools read them (a gyro counter-clockwise positive); []
-   * for an empty or silent port.
+   * What it measures now, without noise, by the channels its tools read (a gyro counter-clockwise positive; true is
+   * 1). null: nothing came back, whatever its tools say then (an EV3 ultrasonic: 255). {}: it gives nothing.
    */
-  values: number[];
+  readings: Record<string, number | number[] | null>;
+}
+/** The face of a robot that has a screen and buttons. */
+export interface PanelState {
+  /** Pattern of the status light, 0..9: off, green, red, orange, then the flashing and pulsing ones. */
+  led: number;
+  lcd: string[];
+  /** Buttons held down (1 up, 2 enter, 3 down, 4 right, 5 left, 6 back). */
+  buttons: number[];
 }
 export interface RobotState {
   id: string;
@@ -112,13 +137,13 @@ export interface RobotState {
   fallen?: { from: string; drop_cm: number; tilt_deg: number } | null;
   link: string;
   activity: string;
-  motors: MotorState[];
-  sensors: SensorState[];
-  led: number;
-  lcd: string[];
-  battery_v: number;
-  battery_pct: number;
-  buttons: number[];
+  /** By device id, in the order a person sees them on the robot. */
+  motors: Record<string, MotorState>;
+  sensors: Record<string, SensorState>;
+  /** Only of a robot with one (RobotMeta `panel`). */
+  panel?: PanelState;
+  /** Only of a robot that measures it; `pct` when it knows how full that is. */
+  battery?: { v: number; pct?: number };
   /** What the simulated sensors cast now, as the physics casts it (absent sensors: null). */
   rays: SensorRays;
   /** Simulated time of the world, ms. */
@@ -134,7 +159,7 @@ export interface SensorRays {
   from: SensorPose;
   /**
    * The ultrasonic's cone: its even rays (`echo`: that ray meets a surface square enough to send sound back), and
-   * the echo the reading comes from, null when none comes back (the sensor reads 255).
+   * the echo the reading comes from, null when none comes back.
    */
   ultrasonic: { rays: { deg: number; cm: number; echo: boolean }[]; echo: { deg: number; cm: number } | null } | null;
   /** The infrared's beam: each ray with its share of the light that comes back (the shares sum to 1). */
@@ -142,7 +167,7 @@ export interface SensorRays {
   /** The colour sensor's spot on the mat: cm ahead of the axle centre, its radius. */
   color: { ahead_cm: number; r_cm: number } | null;
 }
-/** Longest ray a page is sent (cm): past the ultrasonic's 255 nothing reads. */
+/** Longest ray a page is sent (cm), unless its sensor hears farther: past the EV3 ultrasonic's 255 nothing reads. */
 export const RAY_MAX_CM = 300;
 
 /** One event of a twin's world (sim-world's WorldEvent, sim.world `events`): `kind` and its own fields. */
@@ -248,5 +273,5 @@ export type PageMessage =
    * world file, the robot at that file's start pose. Answered with the activity the robot is left in.
    */
   | { t: "restore"; req: number; id: string }
-  /** A brick button (1 up, 2 enter, 3 down, 4 right, 5 left, 6 back) goes down or up. */
+  /** A button of the robot's panel (1 up, 2 enter, 3 down, 4 right, 5 left, 6 back) goes down or up. */
   | { t: "button"; req: number; id: string; button: number; down: boolean };

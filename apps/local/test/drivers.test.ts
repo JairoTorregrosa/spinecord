@@ -71,7 +71,7 @@ describe("a family only the registry knows", () => {
       const args = { map: "room" };
       const loaded = await tool("command_device", { robot_id, device: "sim.world", command: "use_map", args });
       expect(loaded.ok).toBe(true);
-      expect(fleet.bricks.size).toBe(0);
+      expect(fleet.twins.get(robot_id)!.view).toBeUndefined();
       expect(fleet.sims.has(robot_id)).toBe(true);
     });
   });

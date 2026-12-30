@@ -11,10 +11,18 @@ import {
   SIM_BRICK_LOOP_RATE_HZ,
   SimBrick,
   drivetrainFromProfile,
+  type SensorPeek,
 } from "../../../../packages/sim-ev3/brick";
 import { parseBrickPorts, type BrickPorts } from "../../../../packages/sim-ev3/ports";
 import type { PhysicalDrive } from "../../../../packages/sim-world/physical-drive";
-import { DEFAULT_BODY, World, parseWorld } from "../../../../packages/sim-world/world";
+import {
+  DEFAULT_BODY,
+  ULTRASONIC_MAX_CM,
+  ULTRASONIC_NO_ECHO_CM,
+  World,
+  parseWorld,
+} from "../../../../packages/sim-world/world";
+import type { MotorState, RobotMeta, SensorState } from "../../../twin-view/src/messages";
 import { placeIn } from "../../../twin-view/src/place";
 import {
   distancePort,
@@ -26,7 +34,7 @@ import {
 import { isObj } from "../inputs";
 import { moduleCm, sensorEye } from "../sensor-eyes";
 import { asTwinField, BODY_MOVES, type TwinBuild } from "../twin-build";
-import type { FamilyTwin, RobotFamily, TwinSource } from "./driver";
+import type { FamilyTwin, RobotFamily, TwinSource, TwinView } from "./driver";
 
 const PORTS = ["A", "B", "C", "D", "S1", "S2", "S3", "S4"] as const;
 /** The words of `twin.unconfirmed` that change how an EV3 moves. */
@@ -299,6 +307,91 @@ export function describeTwin(
   ].join("; ");
 }
 
+const motorId = (port: string) => `ev3.${port}`;
+const sensorId = (port: string) => `ev3.S${port}`;
+
+/** What a sensor reads in its current mode, by the channel the tools give it (packages/driver-ev3); {} for none. */
+function readingsOf({ kind, mode, values }: SensorPeek): SensorState["readings"] {
+  const [a, b] = values;
+  if (kind === null || a === undefined) return {};
+  // the EV3 gyro counts clockwise, the contract counter-clockwise
+  const ccw = (v: number) => (v === 0 ? 0 : -v);
+  switch (kind) {
+    case "touch":
+      return mode === 0 ? { pressed: a } : { bumps: a };
+    case "color":
+      return mode === 0
+        ? { reflected_pct: a }
+        : mode === 1
+          ? { ambient_pct: a }
+          : mode === 2
+            ? { color: a }
+            : { rgb: values };
+    case "ultrasonic":
+      return mode === 0
+        ? { distance_cm: a === ULTRASONIC_NO_ECHO_CM ? null : a }
+        : mode === 1
+          ? { distance_in: a }
+          : { heard: a };
+    case "gyro":
+      return mode === 0
+        ? { angle_deg: ccw(a) }
+        : mode === 1
+          ? { rate_deg_s: ccw(a) }
+          : { angle_deg: ccw(a), rate_deg_s: ccw(b!) };
+    case "ir":
+      return { proximity_pct: a };
+  }
+}
+
+/** The brick as the 3D view shows it: its ports, a port with nothing on it included. */
+function viewOf(brick: SimBrick): TwinView {
+  const keyed = <P extends string, V, W>(o: Partial<Record<P, V>>, id: (port: string) => string, to: (v: V) => W) =>
+    Object.fromEntries(Object.entries(o).map(([p, v]) => [id(p), to(v as V)])) as Record<string, W>;
+  return {
+    meta() {
+      const d = brick.drivetrain;
+      const motors: RobotMeta["motors"] = keyed(brick.ports.motors, motorId, (kind) => ({
+        kind,
+        max_deg_s: kind === "medium" ? MEDIUM_DEG_S : LARGE_DEG_S,
+      }));
+      return {
+        drivetrain: d && {
+          left: motorId(d.left),
+          right: motorId(d.right),
+          wheel_diameter_cm: d.wheel_diameter_cm,
+          axle_track_cm: d.axle_track_cm,
+          forward_sign: d.forward_sign,
+        },
+        motors,
+        sensors: keyed(brick.ports.sensors, sensorId, (kind) => kind),
+      };
+    },
+    peek() {
+      const p = brick.peek();
+      return {
+        motors: Object.fromEntries(
+          p.motors.map(({ port, type, ...m }): [string, MotorState] => [motorId(port), { kind: type, ...m }]),
+        ),
+        sensors: Object.fromEntries(
+          p.sensors.map((s): [string, SensorState] => [sensorId(s.port), { kind: s.kind, readings: readingsOf(s) }]),
+        ),
+        battery: { v: p.battery_v, pct: p.battery_pct },
+      };
+    },
+    echo_cm: ULTRASONIC_MAX_CM,
+    panel: {
+      peek: () => ({
+        led: brick.led,
+        lcd: [...brick.lcd],
+        buttons: [...brick.buttons].sort((a, b) => a - b),
+      }),
+      press: (button, down) => brick.pressButton(button, down),
+    },
+    tones: () => ({ count: brick.toneCount, newest: brick.tones }),
+  };
+}
+
 /** The simulated brick of an EV3's twin, and the real provider on it. */
 export function ev3Twin(s: TwinSource, time?: Parameters<FamilyTwin["build"]>[1]) {
   const { pair, hardware, profile } = s.robot as RobotFile;
@@ -311,6 +404,7 @@ export function ev3Twin(s: TwinSource, time?: Parameters<FamilyTwin["build"]>[1]
   return {
     host: brick,
     brick,
+    view: viewOf(brick),
     providers: [
       (limits: Limits) =>
         new Ev3Provider(brick, {
@@ -331,7 +425,7 @@ export function ev3Twin(s: TwinSource, time?: Parameters<FamilyTwin["build"]>[1]
 const twin: FamilyTwin = {
   section: "ev3",
   parts: PORTS,
-  view: true,
+  body: "ev3",
   check({ ev3 }, where) {
     if (ev3 !== undefined) asTwinField(where, "extensions.ev3", "ev3", () => void parseBrickPorts(ev3));
   },

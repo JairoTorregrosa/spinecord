@@ -1,8 +1,18 @@
-// The panels around the 3D scene: the robot's problem chips, its ports and screen, Claude's MCP calls, and the notes
+// The panels around the 3D scene: the robot's problem chips, its devices (and screen), Claude's MCP calls, and the notes
 // the page gives the person (toasts, hints). All copy is the page's own, in Spanish.
 import { CallsScroller, isClaudeCall, type ListPort } from "./activity";
 import type { Chip } from "./status";
-import type { CallEnd, CallStart, MotorState, RefusalCode, RobotState, ServerMessage } from "./messages";
+import type {
+  CallEnd,
+  CallStart,
+  MotorMeta,
+  MotorState,
+  RefusalCode,
+  RobotMeta,
+  RobotState,
+  SensorKind,
+  ServerMessage,
+} from "./messages";
 import { terrainWords } from "./terrain";
 import { glance } from "./toolwords";
 import { bar, gauge, sensorWidget } from "./widgets";
@@ -40,22 +50,15 @@ export const REFUSAL: Record<RefusalCode | "offline", string> = {
 };
 /** The distance sensors, by kind: what the cone of the 3D view is called. */
 export const CONE: Record<string, string> = { ultrasonic: "Cono ultrasónico", ir: "Cono infrarrojo" };
-const KIND: Record<string, string> = {
+const KIND: Record<SensorKind, string> = {
   touch: "Táctil",
   color: "Color",
   ultrasonic: "Ultrasónico",
   gyro: "Giroscopio",
   ir: "Infrarrojo",
 };
-const MODE: Record<string, Record<number, string>> = {
-  touch: { 0: "presión", 1: "golpes" },
-  color: { 0: "luz reflejada", 1: "luz ambiente", 2: "color", 4: "RGB" },
-  ultrasonic: { 0: "distancia", 1: "distancia en pulgadas", 2: "escucha" },
-  gyro: { 0: "ángulo", 1: "velocidad de giro", 3: "ángulo y velocidad" },
-  ir: { 0: "proximidad" },
-};
 /** What a value means, for the tooltip of a sensor. */
-const MEANING: Record<string, string> = {
+const MEANING: Record<SensorKind, string> = {
   touch: "1 = presionado, 0 = libre",
   color: "luz en %, o el color que ve",
   ultrasonic: "distancia al obstáculo más cercano del cono",
@@ -72,49 +75,91 @@ export function chip(id: string, c: Chip): void {
   el.className = `chip ${kind}`;
 }
 
-function motorRow(m: MotorState, role: string): string {
-  if (!m.type)
-    return `<div class="port empty"><span class="id">${m.port}</span><span class="what">vacío</span><span></span></div>`;
+const MOTOR: Record<MotorMeta["kind"], string> = { large: "Grande", medium: "Mediano", gear: "Motorreductor" };
+/** How a device's row begins: the port printed on the robot and what is there, or the device's own name. */
+function what(device: string, port: string | null, kind: string, does: string, tags = ""): string {
+  const name = port === null ? [device.slice(device.indexOf(".") + 1), does || kind] : [kind, does];
+  return `${port === null ? "" : `<span class="id">${port}</span>`}<span class="what"><b>${esc(name[0]!)}</b>${name[1] ? ` · ${name[1]}` : ""}${tags}</span>`;
+}
+const empty = (port: string | null) =>
+  `<div class="port empty"><span class="id">${port ?? ""}</span><span class="what">vacío</span><span></span></div>`;
+const row = (port: string | null, inner: string, more = "", title = "") =>
+  `<div class="port${port === null ? " named" : ""}${more}"${title && ` title="${esc(title)}"`}>${inner}</div>`;
+
+function motorRow(device: string, m: MotorState, port: string | null, role: string): string {
+  if (!m.kind) return empty(port);
   const pct = Math.max(-100, Math.min(100, m.speed_pct));
   const tags =
     (m.blocked ? '<span class="tag bad">bloqueado</span>' : "") +
     (m.coasting ? '<span class="tag warn">por inercia</span>' : "");
   const title = `velocidad ${m.speed_pct} % · giro acumulado (tacómetro) ${m.tacho_deg}°`;
-  return `<div class="port${m.blocked ? " blocked" : ""}"><span class="id">${m.port}</span><span class="what"><b>${m.type === "large" ? "Grande" : "Mediano"}</b>${role ? ` · ${role}` : ""}${tags}</span><span class="val">${gauge(pct, title)}<span class="dim tacho" title="${title}">${Math.round(m.tacho_deg)}°</span></span></div>`;
+  return row(
+    port,
+    `${what(device, port, MOTOR[m.kind], role, tags)}<span class="val">${gauge(pct, title)}<span class="dim tacho" title="${title}">${Math.round(m.tacho_deg)}°</span></span>`,
+    m.blocked ? " blocked" : "",
+  );
 }
 
-/** The ports panel. `roles`: what each motor port does on this robot ("oruga izq."). */
-export function ports(s: RobotState, roles: Record<string, string>): void {
-  setHtml("motors", s.motors.map((m) => motorRow(m, roles[m.port] ?? "")).join(""));
+/** How fast the wheels carry the robot now, cm/s, forward positive; null without a drive. */
+export function speedCmS(m: RobotMeta, s: RobotState): number | null {
+  const d = m.drivetrain;
+  if (!d) return null;
+  const deg_s = (id: string) => (s.motors[id]!.speed_pct / 100) * m.motors[id]!.max_deg_s;
+  return (((deg_s(d.left) + deg_s(d.right)) / 2) * d.forward_sign * Math.PI * d.wheel_diameter_cm) / 360;
+}
+
+/** The robot's panel. `port`: what is printed by the port a device is on; `role`: what a motor does on this robot. */
+export function ports(
+  m: RobotMeta,
+  s: RobotState,
+  port: (device: string) => string | null,
+  role: (device: string) => string,
+): void {
   setHtml(
-    "sensors",
-    s.sensors
-      .map((x) =>
-        x.kind
-          ? `<div class="port" title="${esc(MEANING[x.kind] ?? "")}"><span class="id">${x.port}</span><span class="what"><b>${KIND[x.kind]}</b></span><span class="val">${sensorWidget(x, MODE[x.kind]?.[x.mode] ?? `modo ${x.mode}`)}</span></div>`
-          : `<div class="port empty"><span class="id">${x.port}</span><span class="what">vacío</span><span></span></div>`,
-      )
+    "motors",
+    Object.entries(s.motors)
+      .map(([id, x]) => motorRow(id, x, port(id), x.kind ? role(id) : ""))
       .join(""),
   );
-  const low = s.battery_pct < 20;
-  const bat = $("battery");
+  setHtml(
+    "sensors",
+    Object.entries(s.sensors)
+      .map(([id, x]) => {
+        const p = port(id);
+        if (!x.kind) return empty(p);
+        const inner = `${what(id, p, KIND[x.kind], "")}<span class="val">${sensorWidget(x)}</span>`;
+        return row(p, inner, "", MEANING[x.kind]);
+      })
+      .join(""),
+  );
+  $("motors-title").hidden = Object.keys(s.motors).length === 0;
+  $("sensors-title").hidden = Object.keys(s.sensors).length === 0;
+  const { battery, panel } = s;
+  const low = battery?.pct !== undefined && battery.pct < 20;
+  const volts = battery && `${battery.v.toFixed(2)} V`;
   setHtml(
     "battery",
-    bar(
-      s.battery_pct / 100,
-      `${Math.round(s.battery_pct)} %`,
-      `batería ${s.battery_v.toFixed(2)} V · ${s.battery_pct} %`,
-      low ? "low" : "bat",
-    ),
+    battery?.pct === undefined
+      ? (volts ?? "")
+      : bar(
+          battery.pct / 100,
+          `${Math.round(battery.pct)} %`,
+          `batería ${volts} · ${battery.pct} %`,
+          low ? "low" : "bat",
+        ),
   );
-  bat.classList.toggle("bad", low);
-  const blank = s.lcd.every((l) => l.trim() === "");
-  const lcd = blank ? "pantalla en blanco" : s.lcd.slice(0, 10).join("\n");
+  $("battery").classList.toggle("bad", low);
+  const speed = panel ? null : speedCmS(m, s); // a robot with a screen has its panel full
+  $("speed").hidden = speed === null;
+  if (speed !== null) $("speed-now").textContent = `${(Math.round(speed * 10) / 10 + 0).toFixed(1)} cm/s`;
+  if (!panel) return;
+  const blank = panel.lcd.every((l) => l.trim() === "");
+  const lcd = blank ? "pantalla en blanco" : panel.lcd.slice(0, 10).join("\n");
   const el = $("lcd");
   if (el.textContent !== lcd) el.textContent = lcd;
   el.classList.toggle("blank", blank);
   for (const b of document.querySelectorAll<HTMLButtonElement>("#pad button"))
-    b.classList.toggle("down", s.buttons.includes(Number(b.dataset.btn)));
+    b.classList.toggle("down", panel.buttons.includes(Number(b.dataset.btn)));
 }
 /** innerHTML only when it changed: a panel rebuilt ten times a second loses the hover and the text selection. */
 function setHtml(id: string, html: string): void {

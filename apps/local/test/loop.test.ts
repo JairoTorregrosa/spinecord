@@ -13,7 +13,7 @@ import { LocalRobot } from "../src/robot";
 import { EXAMPLE, REPO, loadConfig } from "../src/config";
 import { callLine } from "../src/mcp";
 import { buildFleet } from "../src/sources";
-import { twinRuntime } from "./twin";
+import { brickOf, twinRuntime } from "./twin";
 import { PageHub } from "../../../packages/page-hub/hub";
 import type { ServerToPage } from "../../../packages/protocol/types";
 import { FAKE_DEVICES, FAKE_IMU } from "./pages";
@@ -31,7 +31,7 @@ async function twin(argv: string[]) {
   const logs: Record<string, unknown>[] = [];
   const fleet = await buildFleet(loadConfig(argv), { log: (ev, f) => void logs.push({ ev, ...f }), clock });
   const robot = fleet.robots[0]!;
-  const brick = fleet.bricks.get(robot.id)!;
+  const brick = brickOf(fleet, robot.id);
   /** One call; its envelope must match the output schema the server lists for the tool. */
   const call = async (name: string, args: Record<string, unknown> = {}, cancel?: AbortSignal) => {
     const out = await callTool(fleet.robots, name, { robot_id: robot.id, ...args }, cancel);

@@ -88,9 +88,8 @@ const FORBIDDEN: Record<string, string[]> = {
 };
 
 // Inside apps/local a robot family is known only to its adapter (apps/local/src/drivers): the rest of its src reaches a
-// robot through the registry. The files here are the exceptions, one EV3 thing each: the bridge page's socket is an
-// EV3 transport, and the 3D view draws the simulated brick.
-const FAMILY_FILES = ["hid-bridge.ts", "view.ts"].map((f) => `apps/local/src/${f}`);
+// robot through the registry. The one exception is the bridge page's socket, which is an EV3 transport.
+const FAMILY_FILES = ["hid-bridge.ts"].map((f) => `apps/local/src/${f}`);
 const knowsFamilies = (rel: string): boolean =>
   !rel.startsWith("apps/local/src/") || rel.startsWith("apps/local/src/drivers/") || FAMILY_FILES.includes(rel);
 

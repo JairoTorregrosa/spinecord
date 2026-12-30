@@ -94,9 +94,9 @@
 //     vertical only).
 import { MODULE, TRACKS } from "./dims";
 import { lenIn, placeIn } from "./place";
-import type { LookSection, RobotMeta } from "./messages";
+import type { Ev3Meta, MotorPort, SensorPort } from "./ev3-ports";
+import type { LookSection, SensorKind } from "./messages";
 
-export type SensorKind = "touch" | "color" | "ultrasonic" | "gyro" | "ir";
 export type Facing = "forward" | "back" | "left" | "right" | "up" | "down";
 /** Where a part sits, cm; a null field is left to the default mount. */
 export interface Place {
@@ -107,11 +107,10 @@ export interface Place {
   yaw: number;
 }
 export interface SensorPlace extends Place {
-  port: "1" | "2" | "3" | "4";
+  port: SensorPort;
   kind: SensorKind;
 }
 export type Attachment = "axle" | "arm" | "lift" | "turntable" | "gripper";
-export type MotorPort = "A" | "B" | "C" | "D";
 export interface MotorPlace extends Place {
   port: MotorPort;
   size: "large" | "medium";
@@ -168,7 +167,7 @@ const len = (at: Record<string, unknown>, k: string): number | null => lenIn(at,
 export const place = (v: unknown): Place => placeIn(v, MODULE);
 
 /** The look of a robot over defaults. Never throws: a bad field keeps its default. */
-export function lookOf(robot: RobotMeta): Look {
+export function lookOf(robot: Ev3Meta): Look {
   const view: LookSection = robot.world.look;
   const v = view ?? {};
   const brick = obj(v.brick) ?? {};

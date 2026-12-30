@@ -4,7 +4,8 @@ import * as THREE from "three";
 import type { BrickMount } from "./devices";
 import { BEAM, MODULE, OTHER } from "./dims";
 import type { Look } from "./look";
-import type { RobotMeta, RobotState } from "./messages";
+import type { Ev3Meta } from "./ev3-ports";
+import type { RobotState } from "./messages";
 import { P, type Kit } from "./parts";
 
 export interface Accessories {
@@ -16,7 +17,7 @@ export interface Accessories {
   update(s: RobotState, timeS: number): void;
 }
 
-export function buildAccessories(kit: Kit, meta: RobotMeta, look: Look, m: BrickMount): Accessories {
+export function buildAccessories(kit: Kit, meta: Ev3Meta, look: Look, m: BrickMount): Accessories {
   const { mats, keep, group } = kit;
   const body = meta.world.body;
   const boxes: THREE.Box3[] = [];

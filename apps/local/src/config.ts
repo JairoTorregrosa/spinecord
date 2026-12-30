@@ -779,7 +779,7 @@ export function loadConfig(argv: string[], drivers: Registry = DRIVERS): LocalCo
   if (config.view)
     for (const r of config.robots) {
       const family = r.source === "twin" ? familyOf(drivers, r.robot, r.id) : null;
-      if (family && !family.twin?.view)
+      if (family && !family.twin?.body)
         throw new Error(
           `--view cannot draw ${r.id}: the 3D page has no body for a robot of driver "${family.id}"; remove --view (its tools work without it)`,
         );

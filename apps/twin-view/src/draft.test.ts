@@ -6,8 +6,11 @@ const meta = (look: Record<string, unknown> | null): RobotMeta =>
   ({
     id: "r1-sim",
     name: null,
+    body: "ev3",
     drivetrain: null,
-    ports: { motors: { B: "large" }, sensors: { "4": "ultrasonic" } },
+    motors: { "ev3.B": { kind: "large", max_deg_s: 1020 } },
+    sensors: { "ev3.S4": "ultrasonic" },
+    panel: true,
     world: { look } as RobotMeta["world"],
   }) as RobotMeta;
 

@@ -7,6 +7,7 @@ import { buildArena, toScene, type Arena } from "./arena";
 import { heightAt } from "./terrain";
 import { applyLink, frameStats, placeCamera } from "./deeplink";
 import { Sound } from "./audio";
+import { bodyOf, type RobotBody, type RobotModel } from "./bodies";
 import { Cameras, CAMS, type Cam } from "./camera";
 import { ChatPanel } from "./chat";
 import { Hand, MODES, heading, type Mode } from "./hand";
@@ -19,10 +20,8 @@ import { statusChips } from "./status";
 import { Link, type LinkState } from "./link";
 import { driveLimits } from "./trail";
 import { TrailView } from "./trail-view";
-import { lookOf } from "./look";
 import { restoredText } from "./restore";
 import type { RobotMeta, RobotState, ServerMessage } from "./messages";
-import { buildRobot, type RobotModel } from "./model";
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const e = document.getElementById(id);
@@ -126,6 +125,7 @@ const eyeCam = new THREE.PerspectiveCamera(64, 16 / 9, 0.8, 4000);
 let robots: RobotMeta[] = [];
 let focus: RobotMeta | null = null;
 let arena: Arena | null = null;
+let body: RobotBody | null = null;
 let model: RobotModel | null = null;
 const robotRoot = new THREE.Group();
 scene.add(robotRoot);
@@ -145,7 +145,6 @@ type Shown = {
 };
 let from: Shown | null = null;
 let shown: Shown | null = null;
-let roles: Record<string, string> = {};
 const sound = new Sound();
 /** --chat: the panel is built only when the process's hello says the chat is on. */
 const chat = new ChatPanel({
@@ -263,7 +262,6 @@ function receive(m: ServerMessage): void {
 }
 
 // ---------------------------------------------------------------- focus: build the world and the robot
-/** The robot's name is the page's title, its id beside it; without a name, the page's own title. */
 /** The "borrador" chip, only for a twin whose build someone has yet to confirm. */
 function showDraft(r: RobotMeta | null): void {
   const lines = r ? draftLines(r) : [];
@@ -277,12 +275,18 @@ function showDraft(r: RobotMeta | null): void {
   );
 }
 
-function showTitle(r: RobotMeta | null): void {
+/** What the page says of the robot in focus: its name, its panel's name, and only the controls it has. */
+function showRobot(r: RobotMeta | null): void {
   showDraft(r);
+  $("panel-title").textContent = body?.words.panel ?? "Robot";
+  $("pip-title").textContent = body?.words.camera ?? "";
+  $("lcd").hidden = $("pad").hidden = !r?.panel;
+  $("speed").hidden = true; // until a state says it
   const title = $("title");
   if (!r?.name) {
-    title.innerHTML = "EV3 <b>gemelo 3D</b>";
-    document.title = "EV3 · gemelo 3D";
+    const kind = body?.words.kind ?? "Robot";
+    title.innerHTML = `${kind} <b>gemelo 3D</b>`;
+    document.title = `${kind} · gemelo 3D`;
     return;
   }
   const name = document.createElement("b"),
@@ -318,45 +322,32 @@ function setFocus(id: string | null): void {
   }
   cur = null;
   from = shown = null;
-  trail.feed.reset(driveLimits(focus?.drivetrain ?? null));
+  trail.feed.reset(focus ? driveLimits(focus) : { cm_s: 0, rad_s: 0 });
   const pieces = focus?.world.terrain;
   trail.path.ground = pieces && pieces.length > 0 ? (x, y) => heightAt(pieces, x, y) : null;
   trailReset();
   hand.reset(focus);
   showConeOption();
-  showTitle(focus);
-  if (!focus) return no3d({ t: "built" }); // no robot: nothing of a build stands in the way
-  const look = lookOf(focus);
+  body = null;
   try {
-    model = buildRobot(focus, look);
+    if (focus) {
+      body = bodyOf(focus.body);
+      model = body.build(focus);
+    }
   } catch (e) {
     // a robot the page cannot draw as the twin reads it: said in place of the scene, never a silent empty arena;
-    // nothing of it stays (the rays, the ports' roles)
-    roles = {};
+    // nothing of it stays
     coneGroup.visible = false;
-    return no3d({ t: "build_failed", detail: (e as Error).message });
+    no3d({ t: "build_failed", detail: (e as Error).message });
   }
-  no3d({ t: "built" });
+  showRobot(focus);
+  if (focus && !model) return;
+  no3d({ t: "built" }); // no robot: nothing of a build stands in the way
+  if (!focus || !model) return;
   robotRoot.add(model.group);
   arena = buildArena(focus.world, model.height, renderer?.capabilities.getMaxAnisotropy() ?? 1);
   scene.add(arena.group);
   coneGroup.visible = hasRays(focus) && $<HTMLInputElement>("opt-cone").checked;
-  roles = {};
-  // the drive motors say what they turn, as the build has it: tracks, wheels, or nothing (a build without a drive)
-  const turns = look.drive === "tracks" ? "oruga" : look.drive === "wheels" ? "rueda" : null;
-  if (focus.drivetrain && turns) {
-    roles[focus.drivetrain.left] = `${turns} izq.`;
-    roles[focus.drivetrain.right] = `${turns} der.`;
-  }
-  // and the others what they move, as the look builds it
-  const MOVES: Record<string, string> = {
-    axle: "eje",
-    arm: "brazo",
-    lift: "elevador",
-    turntable: "plataforma",
-    gripper: "pinza",
-  };
-  for (const m of look.motors) roles[m.port] ??= MOVES[m.attachment] ?? "";
   $("pip").hidden = !$<HTMLInputElement>("opt-pip").checked;
   // light and fog to the size of the arena
   const w = focus.world,
@@ -373,22 +364,22 @@ function setFocus(id: string | null): void {
   fitFog();
   const key = `${focus.id}\n${w.name}`;
   const first = key !== framed;
-  // the robot whole, where it is (not where it started), in the part of the canvas no panel covers: behind it and
-  // to its right, or from the front when a phone looks ahead, where its face reads. A deep link's angle wins.
+  // the robot whole, where it is (not where it started), in the part of the canvas no panel covers, from the side
+  // its body shows best. A deep link's angle wins.
   cams.extent = {
     front_cm: w.body.front_cm,
     back_cm: w.body.back_cm,
     half_width_cm: w.body.half_width_cm,
-    height_cm: model?.height ?? 20,
+    height_cm: model.height,
   };
-  cams.aim.az = look.phone && Math.cos(look.phone.yaw * DEG) > 0.5 ? -135 : -32;
+  cams.aim.az = model.azimuth;
   cams.fitArena(w, first);
   framed = key;
 }
 
 /** Does this robot have a sensor whose rays the page draws (ultrasonic, infrared, colour)? */
 function hasRays(m: RobotMeta | null): boolean {
-  return m !== null && Object.values(m.ports.sensors).some((k) => k === "ultrasonic" || k === "ir" || k === "color");
+  return m !== null && Object.values(m.sensors).some((k) => k === "ultrasonic" || k === "ir" || k === "color");
 }
 /** The rays option is offered only to a robot that has such a sensor. */
 function showConeOption(): void {
@@ -399,7 +390,7 @@ function showConeOption(): void {
 function onState(st: RobotState): void {
   const now = performance.now();
   const tachos: Record<string, number> = {};
-  for (const mo of st.motors) tachos[mo.port] = mo.tacho_deg;
+  for (const [id, mo] of Object.entries(st.motors)) tachos[id] = mo.tacho_deg;
   const next: Shown = {
     x: st.pose.x,
     y: st.pose.y,
@@ -426,9 +417,9 @@ function glide(now: number): Shown | null {
   let dth = to.pose.heading_deg * DEG - from.th;
   dth = Math.atan2(Math.sin(dth), Math.cos(dth));
   const tachos: Record<string, number> = {};
-  for (const mo of to.motors) {
-    const f = from.tachos[mo.port] ?? mo.tacho_deg;
-    tachos[mo.port] = f + (mo.tacho_deg - f) * a;
+  for (const [id, mo] of Object.entries(to.motors)) {
+    const f = from.tachos[id] ?? mo.tacho_deg;
+    tachos[id] = f + (mo.tacho_deg - f) * a;
   }
   const mix = (f: number | undefined, t: number | undefined) =>
     t === undefined ? undefined : (f ?? t) + (t - (f ?? t)) * a;
@@ -462,13 +453,21 @@ setInterval(() => {
   if (!st) return;
   stateForHud = null;
   showStatus(link.state === "open", st);
-  if (st.motors.some((m) => m.blocked) || (st.stalled && st.activity !== "idle")) pushedAt = performance.now();
+  if (Object.values(st.motors).some((m) => m.blocked) || (st.stalled && st.activity !== "idle"))
+    pushedAt = performance.now();
   $("chip-stall").hidden = performance.now() - pushedAt > 3000 || !!st.fallen;
   hud.terrainChip(st);
   $("pose").textContent =
     `x ${st.pose.x.toFixed(1)} · y ${st.pose.y.toFixed(1)} cm · θ ${heading(st.pose.heading_deg).toFixed(0)}°`;
   $("clock").textContent = `t ${(st.t_ms / 1000).toFixed(1)} s`;
-  hud.ports(st, roles);
+  // a robot the page cannot draw still says what it does, by its devices' own names
+  if (focus)
+    hud.ports(
+      focus,
+      st,
+      (id) => body?.port(id) ?? null,
+      (id) => model?.role(id) ?? "",
+    );
 }, 100);
 setInterval(() => {
   hud.callsTick();
@@ -588,7 +587,7 @@ async function toggleSound(): Promise<void> {
   soundBtn.classList.remove("missed");
   soundBtn.textContent = playing ? "🔊 Sonido" : "🔇 Sonido";
   if (want && !playing) hud.toast("El navegador no deja sonar la página: pulsa otra vez el botón de sonido");
-  else if (playing) hud.toast("Sonido activado: tonos del ladrillo y voz del altavoz simulado", "info");
+  else if (playing) hud.toast(`Sonido activado: ${body?.words.sound ?? "lo que suene en el robot"}`, "info");
 }
 soundBtn.addEventListener("click", () => void toggleSound());
 /** The robot made a sound the person did not hear: the button says so, and once a note explains it. */
@@ -606,7 +605,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("#pad button")) {
   const press = (d: boolean) => {
     if (!focus || down === d) return;
     down = d;
-    b.classList.toggle("down", d); // lit at once; the next state says what the brick holds
+    b.classList.toggle("down", d); // lit at once; the next state says what the robot holds
     void link.request({ t: "button", id: focus.id, button: btn, down: d }).then((r) => {
       if (!r.ok && d) hud.toast(`Botón: ${hud.REFUSAL[r.code]}`);
     });
@@ -738,7 +737,7 @@ function frame(now: number): void {
     robotRoot.visible = true;
     model.update(cur, s.tachos, t);
     updateCone(cur);
-    hud.led(cur.led, t);
+    if (cur.panel) hud.led(cur.panel.led, t);
   } else robotRoot.visible = false;
 
   // the robot's camera

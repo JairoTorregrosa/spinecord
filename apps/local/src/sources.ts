@@ -11,6 +11,7 @@ import type { Clock } from "../../../packages/runtime/clock";
 import { createRuntime, type LocalRuntime } from "../../../packages/runtime/runtime";
 import { SimWorldProvider } from "../../../packages/sim-world/world-provider";
 import { buildPeripheralPage } from "../../peripheral-page/page-build";
+import type { BodyName } from "../../twin-view/src/messages";
 import { greet, type Log } from "./attach";
 import type { LocalConfig } from "./config";
 import { DRIVERS } from "./drivers";
@@ -22,6 +23,7 @@ import {
   type Registry,
   type TwinBody,
   type TwinSource,
+  type TwinView,
 } from "./drivers/driver";
 import type { BridgePageFiles, BridgeServer } from "./hid-bridge";
 import { prepareLan, type LanDeps, type LanSetup } from "./lan";
@@ -31,8 +33,8 @@ import { withBuild } from "./twin-build";
 
 export interface Fleet {
   robots: LocalRobot[];
-  /** Simulated bricks by robot id, of the twins that have one (tests read their motors, the 3D view shows them). */
-  bricks: Map<string, NonNullable<TwinBody["brick"]>>;
+  /** Each twin by robot id, for the 3D view and the tests: its simulated body, and the model that draws it. */
+  twins: Map<string, { host: TwinBody["host"]; view?: TwinView; body?: BodyName }>;
   /** The world provider of each twin, by robot id (the 3D view hears its speaker). */
   sims: Map<string, SimWorldProvider>;
   bridge: BridgeServer | null;
@@ -111,7 +113,7 @@ export async function buildFleet(config: LocalConfig, o: FleetOptions): Promise<
   const drivers = o.drivers ?? DRIVERS;
   const robots: LocalRobot[] = [];
   const notices: string[] = [];
-  const bricks = new Map<string, NonNullable<TwinBody["brick"]>>();
+  const twins: Fleet["twins"] = new Map();
   const sims = new Map<string, SimWorldProvider>();
   const closers: (() => Promise<void> | void)[] = [];
   // run before anything else at shutdown: a source stops bringing its robot back
@@ -164,10 +166,10 @@ export async function buildFleet(config: LocalConfig, o: FleetOptions): Promise<
       const robot = make({ ...(o.clock && { clock: o.clock }) });
       const family = familyOf(drivers, s.robot, s.id);
       if (!family.twin) throw new Error(`${s.id}: a robot of driver "${family.id}" has no simulated twin`);
-      const { runtime, brick, sim } = startTwin(family.twin, s, o.clock, hubs.get(s.id));
+      const { runtime, host, view, sim } = startTwin(family.twin, s, o.clock, hubs.get(s.id));
       await robot.attach(runtime);
       await greet(robot, family.screen, o.log);
-      if (brick) bricks.set(s.id, brick);
+      twins.set(s.id, { host, view, body: family.twin.body });
       sims.set(s.id, sim);
       robots.push(robot);
     } else {
@@ -190,7 +192,7 @@ export async function buildFleet(config: LocalConfig, o: FleetOptions): Promise<
   for (const r of robots) byId.set(r.id, r);
   return {
     robots,
-    bricks,
+    twins,
     sims,
     bridge,
     notices,

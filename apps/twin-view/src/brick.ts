@@ -142,8 +142,8 @@ export function buildBrick(kit: Kit, battery: Battery): Brick {
   });
 
   let lcdKey = "";
-  const drawLcd = (s: RobotState) => {
-    const key = `${s.lcd.join("\n")}|${Math.round(s.battery_pct)}|${s.id}`;
+  const drawLcd = (id: string, lcd: string[], battery_pct: number) => {
+    const key = `${lcd.join("\n")}|${Math.round(battery_pct)}|${id}`;
     if (key === lcdKey) return;
     lcdKey = key;
     const c = lcdCanvas.getContext("2d")!;
@@ -153,16 +153,16 @@ export function buildBrick(kit: Kit, battery: Battery): Brick {
     c.fillStyle = "#151a12";
     c.font = "bold 10px ui-monospace, Menlo, Consolas, monospace";
     c.textBaseline = "top";
-    c.fillText(s.id.slice(0, 18), 4, 3);
+    c.fillText(id.slice(0, 18), 4, 3);
     // the battery at the top right
     c.strokeStyle = "#151a12";
     c.lineWidth = 1;
     c.strokeRect(LCD_W - 26, 3, 20, 9);
     c.fillRect(LCD_W - 6, 5.5, 2, 4);
-    c.fillRect(LCD_W - 24, 5, (16 * Math.max(0, Math.min(100, s.battery_pct))) / 100, 5);
+    c.fillRect(LCD_W - 24, 5, (16 * Math.max(0, Math.min(100, battery_pct))) / 100, 5);
     c.fillRect(0, 15, LCD_W, 1);
     // the brick takes 10 lines of 22 characters; few lines are drawn larger so they read from afar
-    const lines = s.lcd.length ? s.lcd.slice(0, 10) : ["spinecord", "", "listo"];
+    const lines = lcd.length ? lcd.slice(0, 10) : ["spinecord", "", "listo"];
     const size = lines.length <= 4 ? 17 : lines.length <= 6 ? 14 : 10;
     c.font = `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
     lines.forEach((t, i) => c.fillText(t.slice(0, 22), 5, 21 + i * (size + 2)));
@@ -178,9 +178,10 @@ export function buildBrick(kit: Kit, battery: Battery): Brick {
       const [px, py, pz] = d.at[k]!;
       return new THREE.Vector3(px + Math.sign(px) * 0.05, py, pz);
     },
-    update(s, timeS) {
+    update({ id: robot, panel, battery }, timeS) {
+      if (!panel || battery?.pct === undefined) throw new Error(`${robot} is drawn as an EV3 and sends no brick state`);
       // the LED: 0 off, 1-3 steady green/red/orange, 4-6 flashing, 7-9 pulsing
-      const p = s.led;
+      const p = panel.led;
       const colour = p === 0 ? 0 : ((p - 1) % 3) + 1;
       const level =
         p === 0
@@ -194,10 +195,10 @@ export function buildBrick(kit: Kit, battery: Battery): Brick {
               : 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(timeS * Math.PI * 2));
       ledMat.emissive.setHex(LED_RGB[colour]!);
       ledMat.emissiveIntensity = 3 * level;
-      for (const [id, m] of btnMats) m.emissive.setHex(s.buttons.includes(id) ? 0x553311 : 0x000000);
+      for (const [id, m] of btnMats) m.emissive.setHex(panel.buttons.includes(id) ? 0x553311 : 0x000000);
       // a pressed button sinks a little, as the real one does
-      for (const [id, b] of buttons) b.position.y = s.buttons.includes(id) ? -0.08 : 0;
-      drawLcd(s);
+      for (const [id, b] of buttons) b.position.y = panel.buttons.includes(id) ? -0.08 : 0;
+      drawLcd(robot, panel.lcd, battery.pct);
     },
   };
 }

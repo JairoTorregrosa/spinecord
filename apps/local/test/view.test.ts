@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LARGE_DEG_S } from "../../../packages/sim-ev3/brick";
 import { IR_RAYS, NO_NOISE, ULTRASONIC_RAYS, World, parseWorld } from "../../../packages/sim-world/world";
 import { loadWorldFile } from "../../../packages/sim-world/world-file";
 import { Terrain, slopeDeg } from "../../../packages/sim-world/terrain";
@@ -17,8 +18,9 @@ import { DEFAULT_VIEW_PORT, loadConfig } from "../src/config";
 import { buildFleet, type Fleet } from "../src/sources";
 import { callTool } from "../src/tools";
 import { cutText } from "../src/mcp";
-import { VIEW_ACTIONS_PER_S, VIEW_MESSAGE_MAX, sensorRays, serveView, type ViewServer } from "../src/view";
+import { VIEW_ACTIONS_PER_S, VIEW_MESSAGE_MAX, sensorRays, serveView, type ViewServer, viewTwins } from "../src/view";
 import { startServer, until, type TestServer } from "./client";
+import { brickOf } from "./twin";
 
 describe("--view flags", () => {
   test("--view alone shows the example twin on the default port; --view-port picks another", () => {
@@ -124,12 +126,7 @@ async function rig(rateHz = 50, args = ["--twin"]) {
   const events: Record<string, unknown>[] = [];
   const log = (ev: string, fields?: Record<string, unknown>) => void events.push({ ev, ...fields });
   const fleet = await buildFleet(loadConfig(args), { log });
-  const twins = fleet.robots.map((r) => ({
-    id: r.id,
-    brick: fleet.bricks.get(r.id)!,
-    sim: fleet.sims.get(r.id)!,
-    robot: r,
-  }));
+  const twins = viewTwins(fleet);
   const view = serveView(twins, 0, { page: await buildViewPage(), log, rateHz });
   const entry = { fleet, view, sockets: [] as WebSocket[] };
   open.push(entry);
@@ -242,19 +239,25 @@ describe("the view listener", () => {
     expect((await fetch(`${view.url}view.js`, { headers: { host: "rebound.example:80" } })).status).toBe(403);
   });
 
-  test("hello names each twin with its world and ports, then the state streams", async () => {
-    const { connect } = await rig();
+  test("hello names each twin with its world and devices, then the state streams", async () => {
+    const { connect, fleet } = await rig();
     const p = await connect();
     const hello = await p.next<Extract<ServerMessage, { t: "hello" }>>((m) => m.t === "hello", 0);
     const r = hello.robots[0]!;
     expect(r.id).toBe("r1-sim");
     expect(r.world.name).toBe("room");
-    expect(r.ports.sensors).toEqual({ "1": "touch", "2": "gyro", "3": "color", "4": "ultrasonic" });
-    expect(r.drivetrain).toMatchObject({ left: "B", right: "C", wheel_diameter_cm: 5.6 });
+    expect(r).toMatchObject({ body: "ev3", panel: true });
+    expect(r.sensors).toEqual({ "ev3.S1": "touch", "ev3.S2": "gyro", "ev3.S3": "color", "ev3.S4": "ultrasonic" });
+    expect(r.motors["ev3.B"]).toEqual({ kind: "large", max_deg_s: LARGE_DEG_S });
+    expect(r.drivetrain).toMatchObject({ left: "ev3.B", right: "ev3.C", wheel_diameter_cm: 5.6 });
     const s = await p.state();
     expect(s.pose).toEqual({ x: 60, y: 60, heading_deg: 0 });
     expect(s.link).toBe("online");
-    expect(s.sensors[3]!.values[0]).toBeGreaterThan(40);
+    expect(s.sensors["ev3.S4"]!.readings.distance_cm).toBeGreaterThan(40);
+    // every port is there, one with nothing on it too; the screen, the buttons and the light are the panel's
+    expect(Object.keys(s.motors)).toEqual(["ev3.A", "ev3.B", "ev3.C", "ev3.D"]);
+    expect(s.panel).toEqual({ led: brickOf(fleet).led, lcd: [], buttons: [] });
+    expect(s.battery!.pct).toBeGreaterThan(0);
   });
 
   test("carrying the robot moves it, and the gyro the tools read felt the turn", async () => {
@@ -319,7 +322,7 @@ describe("the view listener", () => {
 
   test("every obstacle reaches the page whole, by id; a push moves it on every page alike", async () => {
     const { connect, tool, fleet } = await rig();
-    const w = fleet.bricks.get("r1-sim")!.world;
+    const w = brickOf(fleet).world;
     w.addObstacle({ id: "cup", x: 80, y: 55, w: 8, h: 10, height_cm: 9, mass_g: 50, ir_reflectivity: 0.21 });
     const a = await connect(),
       b = await connect();
@@ -377,12 +380,12 @@ describe("the view listener", () => {
     });
     expect(loaded.ok).toBe(true);
     const p = await connect();
-    const w = fleet.bricks.get("r1-sim")!.world;
-    const ports: Record<string, [string, string]> = {
-      "1": ["ev3.S1", "pressed"],
-      "2": ["ev3.S2", "angle_deg"],
-      "3": ["ev3.S3", "reflected_pct"],
-      "4": ["ev3.S4", "distance_cm"],
+    const w = brickOf(fleet).world;
+    const channels = {
+      "ev3.S1": "pressed",
+      "ev3.S2": "angle_deg",
+      "ev3.S3": "reflected_pct",
+      "ev3.S4": "distance_cm",
     };
     for (const pose of [
       { x: 60, y: 60, heading_deg: 0 },
@@ -395,16 +398,17 @@ describe("the view listener", () => {
       const st = await p
         .next<Extract<ServerMessage, { t: "state" }>>((m) => m.t === "state", from)
         .then((m) => m.robots[0]!);
-      for (const s of st.sensors) {
-        const [device, channel] = ports[s.port]!;
+      for (const [device, channel] of Object.entries(channels)) {
         const r = await tool("read_device", { device, channels: [channel] });
         const v = r.data.readings[0].value;
-        expect([s.port, s.values[0]]).toEqual([s.port, typeof v === "boolean" ? Number(v) : v]);
+        // 255 is how the EV3's tools say that no echo came back
+        const seen = v === 255 ? null : typeof v === "boolean" ? Number(v) : v;
+        expect([device, st.sensors[device]!.readings]).toEqual([device, { [channel]: seen }]);
       }
-      // the ultrasonic's mark is where its reading comes from: the echo's length is the reading (or none at 255)
+      // the ultrasonic's mark is where its reading comes from: the echo's length is the reading (or none)
       const us = st.rays.ultrasonic!;
-      const reading = st.sensors.find((s) => s.kind === "ultrasonic")!.values[0]!;
-      if (reading === 255) expect(us.echo).toBeNull();
+      const reading = st.sensors["ev3.S4"]!.readings.distance_cm as number | null;
+      if (reading === null) expect(us.echo).toBeNull();
       else expect(Math.abs(Math.max(3, us.echo!.cm) - reading)).toBeLessThanOrEqual(0.1);
       expect(us.rays).toHaveLength(ULTRASONIC_RAYS);
       expect(st.rays.ir).toBeNull(); // no infrared on this robot: no rays invented for it
@@ -450,7 +454,7 @@ describe("the view listener", () => {
       args: { world: JSON.stringify(world) },
     });
     expect(loaded.ok).toBe(true);
-    const brick = fleet.bricks.get("r1-sim")!;
+    const brick = brickOf(fleet);
     expect(brick.world.cfg.points).toHaveLength(27);
     brick.world.setObstacles([]); // what a page's "take it away" leaves
     expect(await p.act({ t: "restore", id: "r1-sim" })).toMatchObject({ ok: true });
@@ -483,7 +487,7 @@ describe("the view listener", () => {
     const went = ended.ok ? ended.data.measured.distance_cm : ended.error.measured.distance_cm;
     expect(went).toBeGreaterThan(1);
     expect(went).toBeLessThan(60);
-    expect(fleet.bricks.get("r1-sim")!.world.pose).toEqual({ x: 60, y: 60, th: 0 });
+    expect(brickOf(fleet).world.pose).toEqual({ x: 60, y: 60, th: 0 });
   });
 
   test("restore while a stop is braking joins that stop: the call measures what it did, the robot idle at the start", async () => {
@@ -509,14 +513,14 @@ describe("the view listener", () => {
     expect(went).toBeGreaterThan(1);
     expect(went).toBeLessThan(60);
     expect((await stop).ok).toBe(true);
-    expect(fleet.bricks.get("r1-sim")!.world.pose).toEqual({ x: 60, y: 60, th: 0 });
+    expect(brickOf(fleet).world.pose).toEqual({ x: 60, y: 60, th: 0 });
   });
 
   test("restore in fault: the page's restores the room and says the fault stays; the model's is refused with fault", async () => {
     const { connect, tool, fleet } = await rig();
     const p = await connect();
     const robot = fleet.robots[0]!;
-    const brick = fleet.bricks.get("r1-sim")!;
+    const brick = brickOf(fleet);
     brick.world.carry({ x: 30, y: 30, th: 1 });
     (robot as unknown as { fault(why: string): void }).fault("a stop that could not be verified (test)");
     expect(await p.act({ t: "restore", id: "r1-sim" })).toMatchObject({ ok: true, activity: "fault" });
@@ -559,7 +563,7 @@ describe("the view listener", () => {
   test("a bad, oversized or flooding page changes nothing and the listener goes on", async () => {
     const { connect, view, fleet } = await rig();
     const good = await connect();
-    const pose = { ...fleet.bricks.get("r1-sim")!.world.pose };
+    const pose = { ...brickOf(fleet).world.pose };
     for (const bad of [
       { t: "carry", id: "r1-sim", x: "1", y: 2, heading_deg: 0 },
       { t: "carry", id: { toString: 1 }, x: 1, y: 2, heading_deg: 0 },
@@ -576,11 +580,11 @@ describe("the view listener", () => {
     for (let i = 0; i < VIEW_ACTIONS_PER_S + 20; i++)
       flood.ws.send(JSON.stringify({ t: "button", id: "r1-sim", button: 1, down: true, req: i + 1 }));
     await flood.next((m) => m.t === "reply" && !m.ok && m.code === "too_fast", 0);
-    expect(fleet.bricks.get("r1-sim")!.peek().buttons).toEqual([1]);
+    expect(brickOf(fleet).peek().buttons).toEqual([1]);
     // over the limit all the same, a release goes through: nothing is left held
     expect(await flood.act({ t: "button", id: "r1-sim", button: 1, down: false })).toMatchObject({ ok: true });
-    expect(fleet.bricks.get("r1-sim")!.peek().buttons).toEqual([]);
-    expect(fleet.bricks.get("r1-sim")!.world.pose).toEqual(pose);
+    expect(brickOf(fleet).peek().buttons).toEqual([]);
+    expect(brickOf(fleet).world.pose).toEqual(pose);
     await good.state();
     expect(view.clients()).toBe(2);
   });
@@ -617,7 +621,7 @@ describe("the view listener", () => {
     expect((await tool("drive", { distance_cm: 10, speed_pct: 50 })).ok).toBe(true);
     const moved = await p.state();
     expect(moved.pose.x).toBeGreaterThan(68);
-    expect(p.got.slice(from).some((m) => m.t === "state" && m.robots[0]!.motors[1]!.speed_pct > 0)).toBe(true);
+    expect(p.got.slice(from).some((m) => m.t === "state" && m.robots[0]!.motors["ev3.B"]!.speed_pct > 0)).toBe(true);
   });
 });
 

@@ -39,7 +39,6 @@ const REFUSED_PAUSE_MS = 60_000;
 const twin: FamilyTwin = {
   section: ESP32,
   parts: [],
-  view: false,
   check(t, where) {
     const no = (field: string, why: string) => {
       throw new Error(`${where}: twin.${field} ${why}: remove it`);
