@@ -418,6 +418,19 @@ export const PROVIDER_CHECKS: ProviderCheck[] = [
             `${r.channel} read ${show(r.value)} ahead of ${nameOf(m)}, from ${before[`${m.device.id}.${r.channel}`]}`,
           );
       await run;
+      if (!m.device.commands.some((c) => c.name === "reset_position")) return;
+      // a reset shows at once, where a motion only starts to: a read overtaken by it reads 0
+      await atRest(rig, `after ${nameOf(m)}`);
+      const at = (await positions(rig.provider))[`${m.device.id}.position_deg`]!;
+      if (!(Math.abs(at) > m.step + 2)) fail(`${nameOf(m)} left position_deg at ${at}`);
+      const ahead = rig.provider.read(m.device.id, ["position_deg"]);
+      const reset = rig.provider.command(m.device.id, "reset_position", {}, never());
+      const seen = (await ahead)[0]?.value;
+      if (!(finite(seen) && Math.abs(seen - at) <= m.step))
+        fail(`position_deg read ${show(seen)} ahead of reset_position, from ${at}`);
+      await reset;
+      const zero = (await positions(rig.provider))[`${m.device.id}.position_deg`]!;
+      if (!(Math.abs(zero) <= m.step)) fail(`position_deg reads ${zero} after reset_position`);
     }),
   },
   {

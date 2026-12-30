@@ -14,6 +14,7 @@ const CM_PER_COUNT = (COUNT * Math.PI * WHEEL) / 360; // 1.02 cm
 function car(
   o: Partial<MockOptions> & {
     max_command_ms?: number;
+    max_speed_pct?: number;
     forward_sign?: 1 | -1;
     heading?: { device: string; channel: string };
     more?: (clock: FakeClock) => RuntimeOptions["providers"][number];
@@ -33,7 +34,7 @@ function car(
     roles: {},
     notes: [],
     limits: {
-      max_speed_pct: 100,
+      max_speed_pct: o.max_speed_pct ?? 100,
       max_command_ms: o.max_command_ms ?? 20000,
       max_program_ms: 60000,
       max_loop_ms: 30000,
@@ -354,6 +355,12 @@ describe("turn by the heading (rotate)", () => {
     const far = await car(ROTATE).call("turn", { angle_deg: 500, speed_pct: 50 });
     expect(far).toMatchObject({ applied: { angle_deg: 360 }, clamped: true, reason: "clamped" });
     expect(far.measured.heading_change_deg).toBeCloseTo(360, 1);
+    // the profile's speed limit reaches the wire, and a cut speed is not a cut target
+    const slow = car({ ...ROTATE, max_speed_pct: 30 });
+    const cut = await slow.call("turn", { angle_deg: 90, speed_pct: 80 });
+    expect(cut).toMatchObject({ reason: "completed", clamped: true, applied: { angle_deg: 90, speed_pct: 30 } });
+    expect(cut.clamps).toEqual([{ arg: "speed_pct", requested: 80, applied: 30, target: false }]);
+    expect(slow.ops("rotate").map((x) => x.args.speed_pct)).toEqual([30]);
   });
 
   test("the device's time bound partway: the rest is what the heading says is missing", async () => {

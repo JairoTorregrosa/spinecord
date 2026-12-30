@@ -305,6 +305,7 @@ export class FakeBrick {
     const taken = join(this.root, "tmp", `command${i}`);
     const num = (attr: string) => Number(this.motor(i, attr)) || 0;
     let at = num("position");
+    let shown = at; // what this shaft last wrote; anything else there is a new zero the driver set
     let v = 0; // deg/s
     let goal: number | null = null;
     let ends = Infinity;
@@ -339,6 +340,7 @@ export class FakeBrick {
       const t = performance.now();
       const dt = (t - last) / 1000;
       last = t;
+      if (num("position") !== shown) at = shown = num("position");
       if (rolling) v = Math.sign(v) * Math.max(0, Math.abs(v) - rolling * dt);
       if (!blocked) at += v * dt;
       if (goal !== null && (goal - at) * v <= 0) {
@@ -357,7 +359,8 @@ export class FakeBrick {
           this.setMotor(i, "state", "running");
         }
       }
-      this.setMotor(i, "position", Math.round(at));
+      // written only when it turned, so that a zero set at rest is never overwritten
+      if (Math.round(at) !== shown) this.setMotor(i, "position", (shown = Math.round(at)));
       this.setMotor(i, "speed", blocked ? 0 : Math.round(v));
     }, 2);
     return { stop: () => clearInterval(timer), block: (on) => void (blocked = on) };

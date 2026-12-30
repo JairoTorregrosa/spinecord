@@ -47,5 +47,5 @@ function rig(): ProviderRig {
 }
 
 describe("Ev3devProvider on the fake brick is a Provider", () => {
-  for (const c of PROVIDER_CHECKS) test.skipIf(!python)(c.name, () => runCheck(c, rig));
+  for (const c of PROVIDER_CHECKS) test.skipIf(!python)(c.name, () => runCheck(c, rig), 20_000);
 });
