@@ -37,7 +37,7 @@ struct EchoPin {
   uint64_t asked = 0, rose = 0, fell = 0;
 } echoes[kMaxSensors];
 
-inline __attribute__((always_inline)) bool level(uint8_t pin) {
+inline __attribute__((always_inline)) bool pinHigh(uint8_t pin) {
   return pin < 32 ? GPIO.in >> pin & 1 : GPIO.in1.val >> (pin - 32) & 1;
 }
 
@@ -45,8 +45,8 @@ void IRAM_ATTR onEncoder(void* arg) {
   EncoderPins& e = *static_cast<EncoderPins*>(arg);
   portENTER_CRITICAL_ISR(&e.mux);
   const uint64_t now = static_cast<uint64_t>(esp_timer_get_time());
-  if (e.quadrature) e.quad.edge(level(e.a), level(e.b), now);
-  else e.single.edge(level(e.a), now);
+  if (e.quadrature) e.quad.edge(pinHigh(e.a), pinHigh(e.b), now);
+  else e.single.edge(pinHigh(e.a), now);
   portEXIT_CRITICAL_ISR(&e.mux);
 }
 
@@ -55,7 +55,7 @@ void IRAM_ATTR onEcho(void* arg) {
   portENTER_CRITICAL_ISR(&e.mux);
   const uint64_t now = static_cast<uint64_t>(esp_timer_get_time());
   if (e.waiting) {
-    if (level(e.pin)) e.rose = now;
+    if (pinHigh(e.pin)) e.rose = now;
     else if (e.rose) e.fell = now, e.waiting = false;
   }
   portEXIT_CRITICAL_ISR(&e.mux);
@@ -102,8 +102,8 @@ class Board final : public Hal {
       e.a = m.a, e.b = m.b, e.quadrature = m.quadrature;
       pinMode(m.a, INPUT);
       if (m.quadrature) pinMode(m.b, INPUT);
-      e.single.begin(m.edges, glitchUs(m.rated_deg_s, m.counts_per_turn, m.edges), level(m.a));
-      e.quad.begin(level(m.a), level(m.b));
+      e.single.begin(m.edges, glitchUs(m.rated_deg_s, m.counts_per_turn, m.edges), pinHigh(m.a));
+      e.quad.begin(pinHigh(m.a), pinHigh(m.b));
       attachInterruptArg(m.a, onEncoder, &e, CHANGE);
       if (m.quadrature) attachInterruptArg(m.b, onEncoder, &e, CHANGE);
     }
@@ -180,7 +180,7 @@ class Board final : public Hal {
     EchoPin& e = echoes[i];
     portENTER_CRITICAL(&e.mux);
     const uint64_t asked = e.asked, rose = e.rose, fell = e.fell;
-    const bool high = level(e.pin);
+    const bool high = pinHigh(e.pin);
     portEXIT_CRITICAL(&e.mux);
     if (!asked) return false;
     const uint64_t age = nowUs() - asked;
@@ -196,7 +196,7 @@ class Board final : public Hal {
 
   Progress gyroProbe(int sensor) override { return gyro::probe(sensor); }
   bool gyroSample(int sensor, GyroSample* out) override { return gyro::sample(sensor, out); }
-  bool level(int sensor) override { return board::level(c_.sensor[sensor].pin); }
+  bool level(int sensor) override { return pinHigh(c_.sensor[sensor].pin); }
   float volts(int sensor) override { return static_cast<float>(analogReadMilliVolts(c_.sensor[sensor].pin)) / 1000; }
   float batteryVolts() override { return static_cast<float>(analogReadMilliVolts(c_.battery_pin)) / 1000; }
 
