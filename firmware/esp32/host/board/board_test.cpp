@@ -54,9 +54,10 @@ constexpr const char* kMotors =
 constexpr const char* kSensors =
     R"("front":{"type":"hc-sr04","trig":23,"echo":32},"gyro":{"type":"mpu6050","sda":21,"scl":22},)"
     R"("bumper":{"type":"digital","pin":4,"pull":"up"},"light":{"type":"analog","pin":36})";
-string config(const string& motors = kMotors, const string& sensors = kSensors) {
+string config(const string& motors = kMotors, const string& sensors = kSensors,
+              const string& heading = R"(,"heading":"gyro")") {
   return R"({"bounds":{"max_speed_pct":60,"max_op_ms":3000},"hardware":{"motors":{)" + motors + R"(},"sensors":{)" +
-         sensors + R"(},"battery":{"pin":39,"ratio":3,"low_v":6}},"pair":{"left":"left","right":"right"},"heading":"gyro"})";
+         sensors + R"(},"battery":{"pin":39,"ratio":3,"low_v":6}},"pair":{"left":"left","right":"right"})" + heading + "}";
 }
 string hello(const string& conf, const string& mac = "") {
   return R"({"op":"hello","id":1,"mac":")" + mac + R"(","config":)" + conf + "}";
@@ -146,6 +147,20 @@ void encoders() {
   check(has(read("right"), R"("position_deg","value":10)"), "two channels, a first: forward");
   turn(80, 13, 35);
   check(has(read("right"), R"("position_deg","value":-10)"), "two channels, b first: backward");
+
+  // at the next hello the other way around: the disc rests with its slot closed, both channels rest high
+  sim::set(34, false);
+  turn(2, 35, 13);
+  ask(hello(config()), 900);
+  for (int i = 0; i < 5; i++) {
+    sim::at(7500 + 15000 * i, [] { sim::set(34, true); });
+    sim::at(15000 + 15000 * i, [] { sim::set(34, false); });
+  }
+  for (int i = 0; i < 4; i++) sim::at(1000 + 1000 * i, [i] { sim::set(i % 2 ? 13 : 35, i >= 2); });
+  cable(100);
+  check(has(read("left"), R"("position_deg","value":90)"), "and five from a slot that was closed");
+  check(has(read("right"), R"("position_deg","value":1)"), "the first step from any rest is a count");
+  sim::set(34, true);
 }
 
 void ultrasonic() {
@@ -169,6 +184,11 @@ void ultrasonic() {
   sonar = Echoes::Object;
   cable(200);
   check(has(read("front"), R"("value":40)"), "and works again");
+  sim::set(32, true);
+  const string ready = ask(hello(config(kMotors, R"("front":{"type":"hc-sr04","trig":23,"echo":32})", "")), 900);
+  check(has(ready, "echo pin does not move"), "a hello lists an echo pin that is stuck high");
+  sim::set(32, false);
+  ask(hello(config()), 900);
 }
 
 void otherInputs() {

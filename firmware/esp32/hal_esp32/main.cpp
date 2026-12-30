@@ -196,6 +196,7 @@ class Board final : public Hal {
     const uint64_t now = nowUs(), age = now - asked;
     if (fell) *out = {Echo::Kind::Pulse, static_cast<uint32_t>(fell - rose)};
     else if (high && now > changed + kEchoStuckUs) *out = {Echo::Kind::Dead, 0};
+    else if (high && !rose && late) return false;  // it never rose for this ping: stuck, or soon low
     else if (!rose && !high && !late && age > kEchoStartUs) *out = {Echo::Kind::Dead, 0};
     else if (age > kEchoMaxUs) *out = {Echo::Kind::Absent, 0};  // high: still listening for an object far away
     else return false;

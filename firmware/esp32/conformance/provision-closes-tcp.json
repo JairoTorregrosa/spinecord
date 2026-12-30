@@ -79,6 +79,17 @@
     },
     {
       "world": {
+        "client": "b"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi",
+        "client": "b"
+      }
+    },
+    {
+      "world": {
         "client": "serial"
       }
     },
@@ -96,6 +107,12 @@
       "expect": {
         "ev": "closed",
         "client": "a"
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed",
+        "client": "b"
       }
     },
     {
@@ -129,6 +146,41 @@
     },
     {
       "world": {
+        "client": "a"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi",
+        "client": "a",
+        "name": "cart"
+      }
+    },
+    {
+      "send": {
+        "op": "read",
+        "id": 4,
+        "device": "left"
+      }
+    },
+    {
+      "expect": {
+        "id": 4,
+        "ok": false,
+        "code": "unauthorized",
+        "message": {
+          "any": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "ev": "closed",
+        "client": "a"
+      }
+    },
+    {
+      "world": {
         "client": "b"
       }
     },
@@ -142,7 +194,7 @@
     {
       "send": {
         "op": "hello",
-        "id": 4,
+        "id": 5,
         "config": "$config",
         "mac": "$mac"
       }
@@ -152,7 +204,7 @@
     },
     {
       "expect": {
-        "id": 4,
+        "id": 5,
         "ok": true,
         "result": {
           "proto": 1
