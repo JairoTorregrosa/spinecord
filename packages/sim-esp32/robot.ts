@@ -186,7 +186,9 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
 const driven = (s: Shaft): MotorDrive => {
   const power = s.in1 - s.in2;
   if (s.in1 >= 1 && s.in2 >= 1) return "brake";
-  return power === 0 || Math.abs(power) * 100 < s.nature.dead_pct ? "coast" : { run: power * s.nature.rated_deg_s };
+  return power === 0 || Math.abs(power) * 100 < s.nature.dead_pct - 1e-6 // 1 - 0.8 is a hair under 0.2
+    ? "coast"
+    : { run: power * s.nature.rated_deg_s };
 };
 /** 1 when the shaft's positive direction drives the robot forward. */
 const forward = (s: Shaft): 1 | -1 => (s.hw.invert ? -1 : 1);

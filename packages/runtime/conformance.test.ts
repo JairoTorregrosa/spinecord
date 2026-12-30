@@ -45,6 +45,20 @@ for (const [name, o] of Object.entries(KINDS))
     for (const c of PROVIDER_CHECKS) test(c.name, () => runCheck(c, rig(o)));
   });
 
+test("a machine that stalls during one operation does not fail the checks that compare speeds", async () => {
+  const checks = PROVIDER_CHECKS.filter((c) => /speed limit holds|sets the speed/.test(c.name));
+  expect(checks).toHaveLength(2);
+  for (const c of checks) {
+    let stalls = 1;
+    const slow = rig({}, (m) => {
+      const run = m.command.bind(m);
+      m.command = (d, name, a, s) => run(d, name, a.speed_pct === 60 && stalls-- > 0 ? { ...a, speed_pct: 10 } : a, s);
+    });
+    await runCheck(c, slow);
+    expect(stalls).toBeLessThan(0);
+  }
+});
+
 // A suite nothing fails is worth nothing: each row breaks the mock in one way, and the check named must notice.
 describe("the checks bite", () => {
   const COARSE = KINDS["18 degrees per count, rotate, 3 s operations, a 30 ms link"]!;

@@ -1,4 +1,5 @@
 // The emulated ESP32 in a world: how far its counts are from where it really went, and what a twin needs of its board.
+import type { Robot } from "../robot";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Value } from "../../protocol/types";
 import { EXAMPLES } from "../../sim-world/testkit";
@@ -95,6 +96,21 @@ test("a released motor coasts, one that turns with any power too", async () => {
     await r.clock.sleep(700);
     // 600 deg/s, and 600 ms from full speed to rest
     expect(Math.abs((await read(r, "left", "position_deg")) - at - 90)).toBeLessThan(25);
+  }
+});
+
+test("a motor turns at exactly the least power it needs", async () => {
+  for (const least of [15, 20, 35]) {
+    const r = onSim({ file: carFile((raw) => (raw.hardware.motors.left.min_duty_pct = least)) });
+    await r.provider.devices();
+    const { robot } = r.sim as unknown as { robot: Robot };
+    const turns = (duty: number) => {
+      robot.halt();
+      robot.drive(0, 1, 1 - duty / 100); // as the board does it
+      for (let i = 0; i < 100; i++) robot.step();
+      return robot.rolling;
+    };
+    expect([least, turns(least), turns(least - 0.1)]).toEqual([least, true, false]);
   }
 });
 
