@@ -240,26 +240,29 @@ test("a board whose watchdog fired says so, and the message blames this computer
 });
 
 test("a board that comes back with a device that changed is announced, and one that comes back the same is not", async () => {
-  const resolutions = [18, 18, 9];
+  const errors = [{}, {}, { error: "no MPU6050 answers" }];
   let links = 0;
   const { provider } = await board((m, _say, socket) => void (m.op === "command" && socket.destroy()), {
     hello: (m) => {
-      const left = { name: "left", kind: "motor", resolution_deg: resolutions[links++], signed: false };
-      return { id: m.id, ok: true, result: { ...READY, devices: [left] } };
+      const devices = [
+        { name: "left", kind: "motor" },
+        { name: "gyro", kind: "gyro", ...errors[links++] },
+      ];
+      return { id: m.id, ok: true, result: { ...READY, devices } };
     },
   });
   let changes = 0;
   provider.onDevicesChanged(() => void changes++);
-  const seen: [number | undefined, number][] = [];
-  for (const _ of resolutions) {
-    const [left] = await provider.devices();
-    seen.push([left!.channels[0]!.resolution, changes]);
+  const seen: [boolean, number][] = [];
+  for (const _ of errors) {
+    const [, gyro] = await provider.devices();
+    seen.push([gyro!.description.includes("no MPU6050 answers"), changes]);
     await failure(run(provider));
   }
   expect(seen).toEqual([
-    [18, 0],
-    [18, 0],
-    [9, 1],
+    [false, 0],
+    [false, 0],
+    [true, 1],
   ]);
 });
 
