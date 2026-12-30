@@ -11,7 +11,7 @@ Habla con un robot LEGO EV3 a través de Claude. ¿No tienes robot? Tienes su ge
 | | Qué es | Qué hace por ti |
 |---|---|---|
 | **El servidor MCP** | Cómo Claude llega al mundo real: un conjunto fijo de herramientas (mirar, moverse, parar) que Claude llama por MCP | Claude maneja un EV3 de verdad por USB. También puede usar la cámara, el micrófono y el parlante de un teléfono o de un computador ([cómo](docs/manual.md#peripheral-pages-devices-lent-by-a-browser)) |
-| **El simulador 3D** | El gemelo de tu robot: un ladrillo EV3 emulado en una sala con paredes, cajas, rampas y física, dibujado en una página 3D | Claude maneja el gemelo con las mismas herramientas. Tú lo ves, lo levantas, le pones cajas en el camino y le pides a Claude otro mapa |
+| **El simulador 3D** | El gemelo de tu robot: un ladrillo EV3, o un carro con un ESP32, emulado en una sala con paredes, cajas, rampas y física, dibujado en una página 3D | Claude maneja el gemelo con las mismas herramientas. Tú lo ves, lo levantas, le pones cajas en el camino y le pides a Claude otro mapa |
 
 El gemelo corre el mismo programa que spinecord usa con un EV3 de verdad, contra un ladrillo que solo existe en el computador, así que Claude usa las mismas herramientas en la pantalla y en el piso. Un robot u otro, o los dos a la vez.
 

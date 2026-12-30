@@ -120,6 +120,17 @@ What the network can and cannot do:
 
 So use a network whose people you trust, not a public one. Without a network the whole protocol works over USB, and there no token is asked for.
 
+## 6. Connect it to the server
+
+Write a robot file from `deployments/example/robots/car.json`: your pins, wheel diameter, axle track and limits, and `address` as `<name>.local` with the name you gave it (or its IP address). Put the token, alone, in a file only you can read. Then, from the root of the repository:
+
+```
+bun apps/local/main.ts --doctor --esp32 ~/my-robot/car.json --token-file ~/car-token
+bun apps/local/main.ts --print-add --esp32 ~/my-robot/car.json --token-file ~/car-token
+```
+
+The first says whether the board answers and what is wrong when it does not; the second prints the command that adds the robot to Claude Code. `--twin ~/my-robot/car.json --view` instead runs the same file against an emulated board, in a 3D page, with no robot at all.
+
 ## Safety
 
 The motors brake when the client goes silent for 1 s or its connection closes, when a command reaches its time bound (3 s at most), and on `stop`. A wheel that is driven and gives no count gets more power for about a third of a second, up to 60 % (or `max_speed_pct` or `min_duty_pct`, when one is higher), and is then switched off: a blocked wheel pushes for a moment, and one with a broken encoder spins faster than it was told, 700 deg/s on a motor of 1200. The next tries give it no extra power until it counts again or a client says hello. If the control task hangs for 0.5 s the chip switches the motors off and restarts. `PROTOCOL.md` has the exact rules. While the board starts, its pins float for a moment and then are pulled down; a DRV8833 pulls its own inputs down too.
