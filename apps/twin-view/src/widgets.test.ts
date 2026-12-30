@@ -10,7 +10,8 @@ describe("widgets invent no value and keep every number in reach", () => {
     expect(sensorWidget(s("ultrasonic", {}))).toContain("sin dato");
   });
   test("no echo is no distance, and 255 cm is one; a reading keeps its number", () => {
-    expect(sensorWidget(s("ultrasonic", { distance_cm: null }))).toContain("sin eco");
+    const none = sensorWidget(s("ultrasonic", { distance_cm: null }));
+    expect(none).toContain('<b style="width:0%"></b></i><span>sin eco</span>');
     expect(sensorWidget(s("ultrasonic", { distance_cm: 255 }))).toContain("255.0 cm");
     const near = sensorWidget(s("ultrasonic", { distance_cm: 17.3 }));
     expect(near).toContain("17.3 cm");

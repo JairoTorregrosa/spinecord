@@ -199,6 +199,7 @@ function receive(m: ServerMessage): void {
   switch (m.t) {
     case "hello": {
       robots = m.robots;
+      latest = [];
       interval = 1000 / m.rate_hz;
       const sel = $<HTMLSelectElement>("robot");
       sel.replaceChildren(...robots.map((r) => new Option(r.name ? `${r.name} · ${r.id}` : r.id, r.id)));
@@ -227,7 +228,8 @@ function receive(m: ServerMessage): void {
       break;
     }
     case "state": {
-      const st = m.robots.find((r) => r.id === focus?.id);
+      latest = m.robots;
+      const st = hud.stateOf(latest, focus?.id);
       if (st) onState(st);
       break;
     }
@@ -280,8 +282,7 @@ function showRobot(r: RobotMeta | null): void {
   showDraft(r);
   $("panel-title").textContent = body?.words.panel ?? "Robot";
   $("pip-title").textContent = body?.words.camera ?? "";
-  $("lcd").hidden = $("pad").hidden = !r?.panel;
-  $("speed").hidden = true; // until a state says it
+  hud.showControls(r);
   const title = $("title");
   if (!r?.name) {
     const kind = body?.words.kind ?? "Robot";
@@ -322,7 +323,7 @@ function setFocus(id: string | null): void {
   }
   cur = null;
   from = shown = null;
-  stateForHud = null; // the last robot's: its devices have no place in this one's panel
+  pushedAt = -Infinity; // the last robot's push
   trail.feed.reset(focus ? driveLimits(focus) : { cm_s: 0, rad_s: 0 });
   const pieces = focus?.world.terrain;
   trail.path.ground = pieces && pieces.length > 0 ? (x, y) => heightAt(pieces, x, y) : null;
@@ -408,7 +409,6 @@ function onState(st: RobotState): void {
   if (jump) shown = next;
   cur = st;
   curAt = now;
-  stateForHud = st;
 }
 
 function glide(now: number): Shown | null {
@@ -446,13 +446,15 @@ function showStatus(open: boolean, st: RobotState | null): void {
   hud.chip("chip-link", c.link);
   hud.chip("chip-activity", c.activity);
 }
-let stateForHud: RobotState | null = null;
+/** The last message's states, of every robot, and the one the panel shows. */
+let latest: readonly RobotState[] = [];
+let inPanel: RobotState | null = null;
 /** When the robot was last seen pushing against something: the chip stays a moment after. */
 let pushedAt = -Infinity;
-setInterval(() => {
-  const st = stateForHud;
-  if (!st) return;
-  stateForHud = null;
+function showPanel(): void {
+  const st = hud.stateOf(latest, focus?.id);
+  if (!st || st === inPanel) return;
+  inPanel = st;
   showStatus(link.state === "open", st);
   if (Object.values(st.motors).some((m) => m.blocked) || (st.stalled && st.activity !== "idle"))
     pushedAt = performance.now();
@@ -469,7 +471,8 @@ setInterval(() => {
       (id) => body?.port(id) ?? null,
       (id) => model?.role(id) ?? "",
     );
-}, 100);
+}
+setInterval(showPanel, 100);
 setInterval(() => {
   hud.callsTick();
   const p = hand.pointer;
@@ -565,7 +568,10 @@ $("restore").addEventListener("click", () => {
   });
 });
 $("trail-clear").addEventListener("click", () => trailReset());
-$<HTMLSelectElement>("robot").addEventListener("change", (e) => setFocus((e.target as HTMLSelectElement).value));
+$<HTMLSelectElement>("robot").addEventListener("change", (e) => {
+  setFocus((e.target as HTMLSelectElement).value);
+  showPanel(); // the rows of the last robot go with it
+});
 $<HTMLInputElement>("opt-cone").addEventListener("change", (e) => {
   coneGroup.visible = (e.target as HTMLInputElement).checked && hasRays(focus);
 });
