@@ -1,7 +1,7 @@
 // The mock keeps the contract of a Provider, as every driver must: the runtime's tests stand on it.
 import { describe, expect, test } from "bun:test";
 import { PROVIDER_CHECKS, runCheck, type ProviderRig } from "../protocol/conformance";
-import type { DeviceSpec } from "../protocol/types";
+import { RuntimeError, type DeviceSpec } from "../protocol/types";
 import { FakeClock } from "./clock";
 import { MockProvider, type MockOptions } from "./mock";
 
@@ -33,7 +33,11 @@ const rig =
       sleep: (ms) => clock.sleep(ms),
       max_speed_pct: 60,
       slack_ms: 31,
-      plant: { block: (on) => void (mock.jammed = on), closeLink: () => mock.closeLink() },
+      plant: {
+        block: (on) => void (mock.jammed = on),
+        closeLink: () => mock.closeLink(),
+        silenceHeading: () => mock.silenceHeading(),
+      },
     };
   };
 for (const [name, o] of Object.entries(KINDS))
@@ -61,6 +65,11 @@ describe("the checks bite", () => {
   });
   const MANIFEST = "the manifest is valid";
   const GOES = "an operation goes where it is told";
+  const EACH = "each wheel of a pair";
+  const STEPS = "the encoders are read while an operation runs";
+  const HEADING = "a heading read made before";
+  const SILENT = "a heading sensor that falls silent";
+  const SPEED = "speed_pct sets the speed";
   const BOUND = "an operation ends within its declared bound";
   const BLOCKED = "a blocked wheel does not outlast";
   const ONE = "one operation at a time";
@@ -89,6 +98,11 @@ describe("the checks bite", () => {
       MANIFEST,
       spec("motor_pair", (d) => command(d, "rotate", { bound: { kind: "degrees", params: ["angle_deg"], max: 360 } })),
       COARSE,
+    ],
+    [
+      "a coarse encoder on operations bounded in degrees",
+      MANIFEST,
+      spec("motor_pair", (d) => ({ ...d, channels: d.channels.map((c) => ({ ...c, resolution: 18 })) })),
     ],
     [
       "a resolution of 0",
@@ -227,6 +241,94 @@ describe("the checks bite", () => {
         const pair = m["specs"].find((d) => d.kind === "motor_pair")!;
         (pair.commands[0]!.params.properties.speed_pct as { maximum: number }).maximum = 1000;
       },
+    ],
+    [
+      "left and right swapped",
+      EACH,
+      around(
+        (run) => (d, c, a, s) =>
+          run(d, c, c === "run_pair" ? { ...a, left_deg: a.right_deg!, right_deg: a.left_deg! } : a, s),
+      ),
+    ],
+    [
+      "right_deg ignored",
+      EACH,
+      around((run) => (d, c, a, s) => run(d, c, c === "run_pair" ? { ...a, right_deg: a.left_deg! } : a, s)),
+    ],
+    [
+      "a coarse encoder that does not say so",
+      STEPS,
+      spec("motor_pair", (d) => ({ ...d, channels: d.channels.map((c) => ({ ...c, resolution: undefined })) })),
+      COARSE,
+    ],
+    [
+      "a read that waits for the running operation",
+      STEPS,
+      (m) => {
+        const read = m.read.bind(m);
+        m.read = async (...a) => {
+          while (m["running"].size) await m["clock"].sleep(5);
+          return read(...a);
+        };
+      },
+    ],
+    [
+      "an abort lost in the first 40 ms",
+      ABORT,
+      around((run, m) => (d, c, a, s) => {
+        const late = new AbortController();
+        const t0 = m["clock"].now();
+        if (s.aborted) late.abort();
+        s.addEventListener("abort", () => m["clock"].now() - t0 > 40 && late.abort());
+        return run(d, c, a, late.signal);
+      }),
+      COARSE,
+    ],
+    [
+      "a gyro read overtaken by a later command",
+      HEADING,
+      (m) => {
+        const read = m.read.bind(m);
+        m.read = async (d, ...a) => {
+          if (d === "mock.gyro") await m["clock"].sleep(60);
+          return read(d, ...a);
+        };
+      },
+    ],
+    [
+      "speed_pct ignored",
+      SPEED,
+      around(
+        (run) => (d, c, a, s) =>
+          run(d, c, "speed_pct" in a && Number(a.speed_pct) > 0 ? { ...a, speed_pct: 60 } : a, s),
+      ),
+    ],
+    [
+      "a rotate that does not measure the wheels",
+      GOES,
+      around((run) => async (d, c, a, s) => {
+        const r = await run(d, c, a, s);
+        return c === "rotate" ? { ...r, measured: { angle_deg: r.measured.angle_deg! } } : r;
+      }),
+      COARSE,
+    ],
+    [
+      "a rotate that goes on without its heading sensor",
+      SILENT,
+      (m) => void (m.silenceHeading = () => void m.readErrors.set("mock.gyro.angle_deg", "no reply")),
+      COARSE,
+    ],
+    [
+      "a rotate that loses its heading sensor and does not say what it did",
+      SILENT,
+      around(
+        (run) =>
+          (...a) =>
+            run(...a).catch((e: RuntimeError) => {
+              throw new RuntimeError(e.code, e.message, e.retryable);
+            }),
+      ),
+      COARSE,
     ],
     [
       "a closed link that answers the last values",
