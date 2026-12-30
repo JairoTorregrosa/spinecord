@@ -43,6 +43,8 @@ interface Shaft {
 export class Robot implements Omit<Hal, "random" | "send" | "close"> {
   body: Body;
   gyro: "ok" | "silent" | "absent" = "ok";
+  /** Whose encoder has lost its wire: the wheel turns, and no edge reaches the board. */
+  unplugged: "left" | "right" | "both" | null = null;
   private t = 1_000_000;
   private config: BoardConfig | null = null;
   private shafts: Shaft[] = [];
@@ -159,7 +161,8 @@ export class Robot implements Omit<Hal, "random" | "send" | "close"> {
       const from = s.deg;
       s.deg += turned[i]!.d * share;
       s.speed = share < 1 ? 0 : turned[i]!.v;
-      this.edges(s, from);
+      const side = i === l ? "left" : i === r ? "right" : undefined;
+      if (this.unplugged !== side && !(side && this.unplugged === "both")) this.edges(s, from);
     });
   }
   /** The edges the disc makes between `from` and where the shaft is, at the time it passed them. */

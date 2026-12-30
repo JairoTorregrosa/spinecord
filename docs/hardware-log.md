@@ -71,6 +71,7 @@ The car of `deployments/example/robots/car.json`, wired as `firmware/esp32/READM
 | a slow arc **[hw]** | `arc` with a 10 cm radius, 90°, at 15 % | `completed`, not `stalled` | ☐ |
 | `until` **[hw]** | `drive` 100 cm at 20 % `until` the front distance < 20 cm, toward a wall | `condition_met`; it stands 17 to 20 cm from the wall | ☐ |
 | a blocked wheel **[hw]** | hold a wheel during a `drive` | `stalled` within about 1 s, both motors off | ☐ |
+| an encoder without its wire **[hw]** | wheels up, one encoder unplugged: `command_device` `run_time` 1000 ms at 20 % on that motor, three times | `stalled` each time; the wheel speeds up the first time only, and never to its full speed | ☐ |
 | stop **[hw]** | the `stop` tool during a 100 cm `drive` | `motors_stopped: true`, wheels at rest, the move answers `preempted` | ☐ |
 | the watchdog **[hw]** | `kill -STOP` of the server during a 100 cm `drive`; then, another time, the access point switched off | the wheels brake within about 1 s; after `kill -CONT` or with the network back the robot is `online` by itself | ☐ |
 | `kill -9` of the server **[hw]** | during a 100 cm `drive` | the connection closes and the wheels brake at once | ☐ |

@@ -187,6 +187,8 @@ class Host final : public Hal {
       host::Shaft& s = shaft_[i];
       const double from = s.deg;
       s.step(in1_[i], in2_[i]);
+      forward[i] = c_.motor[i].invert ? -s.speed : s.speed;
+      if (unplugged_[i]) continue;
       const int q0 = quarter(i, from), q1 = quarter(i, s.deg), way = q1 > q0 ? 1 : -1;
       for (int q = q0; q != q1;) {
         q += way;
@@ -199,7 +201,6 @@ class Host final : public Hal {
           single_[i].edge(high(q), bounce_ ? t + 150 : t);
         }
       }
-      forward[i] = c_.motor[i].invert ? -s.speed : s.speed;
     }
     const bool pair = attached_ && c_.left >= 0;
     body_.step(pair ? forward[c_.left] : 0, pair ? forward[c_.right] : 0);
@@ -218,6 +219,10 @@ class Host final : public Hal {
       if (c_.left < 0) die("world.block needs a pair");
       shaft_[c_.left].blocked = s == "left" || s == "both";
       shaft_[c_.right].blocked = s == "right" || s == "both";
+    } else if (j.equals(key, "unplugged") && (j.is(v, Type::Null) || s == "left" || s == "right" || s == "both")) {
+      if (c_.left < 0) die("world.unplugged needs a pair");
+      unplugged_[c_.left] = s == "left" || s == "both";
+      unplugged_[c_.right] = s == "right" || s == "both";
     } else if (j.equals(key, "turn_by_hand_deg") && std::isfinite(n)) {
       body_.hand_rate = n / host::kHandS, body_.hand_left_s = host::kHandS - host::kStepS / 2;
     } else if (j.equals(key, "gyro") && (s == "ok" || s == "silent" || s == "absent")) {
@@ -262,6 +267,7 @@ class Host final : public Hal {
   uint64_t stored_at_ = 0;
   Config c_{};
   float in1_[kMaxMotors] = {}, in2_[kMaxMotors] = {};
+  bool unplugged_[kMaxMotors] = {};
   host::Shaft shaft_[kMaxMotors];
   host::Body body_;
   SingleEncoder single_[kMaxMotors];

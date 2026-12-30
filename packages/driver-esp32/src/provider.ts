@@ -511,7 +511,12 @@ function describe(
             resolution: step(d.name),
           }),
           number("speed_deg_s", "deg_s", "Shaft speed, from the time between pulses."),
-          { name: "stalled", type: "boolean", description: "true when its last motion ended because it did not turn." },
+          {
+            name: "stalled",
+            type: "boolean",
+            description:
+              "true when its last motion ended because its encoder counted nothing. With nothing holding the wheel, check two things: hardware.motors min_duty_pct in the robot file (too low, and the motor does not start) and the encoder's wire (the wheel turns uncounted).",
+          },
           number("power_pct", "pct", "Power being applied, signed.", { range: [-100, 100] }),
         ],
         commands: [
