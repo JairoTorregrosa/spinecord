@@ -29,7 +29,7 @@ export interface MockOptions {
   // The pair lists rotate{angle_deg, speed_pct}, which turns until the gyro (needs `gyro`) changed by angle_deg;
   // the value is the time bound of one operation, ms.
   rotate_ms?: number;
-  full_motor?: boolean; // <id>.arm has every channel and command a `motor` must list (CONTRACT §2.3)
+  complete?: boolean; // <id>.arm and <id>.gyro have every channel and command CONTRACT §2.3 lists for their kinds
 }
 const refuse = (code: ErrorCode, message: string) =>
   new RuntimeError(code, `mock: ${message}`, RETRYABLE.includes(code));
@@ -79,6 +79,7 @@ export class MockProvider implements Provider {
   private readonly rotateMs: number;
   private readonly running = new Map<string, AbortController>(); // the moving operation of each device
   private readonly live = new Set<() => void>(); // brings the shafts of a running operation up to now
+  private gyroZero = 0;
   private offline = false;
   private specs: DeviceSpec[];
   private readonly changed = new Set<() => void>();
@@ -164,7 +165,7 @@ export class MockProvider implements Provider {
         description: "A single motor.",
         channels: [
           { name: "position_deg", ...num("deg", "Encoder position.") },
-          ...(o.full_motor
+          ...(o.complete
             ? [
                 { name: "speed_deg_s", ...num("deg_s", "Speed.") },
                 { name: "stalled", type: "boolean" as const, description: "The last operation was blocked." },
@@ -173,9 +174,7 @@ export class MockProvider implements Provider {
         ],
         commands: [
           instantBrake,
-          ...(o.full_motor
-            ? [{ ...instantBrake, name: "reset_position", description: "Sets position_deg to 0." }]
-            : []),
+          ...(o.complete ? [{ ...instantBrake, name: "reset_position", description: "Sets position_deg to 0." }] : []),
           {
             name: "run_degrees",
             description: "Turns by degrees.",
@@ -301,8 +300,11 @@ export class MockProvider implements Provider {
               kind: "gyro",
               roles: [],
               description: "Gyro.",
-              channels: [{ name: "angle_deg", ...num("deg", "Accumulated rotation.") }],
-              commands: [],
+              channels: [
+                { name: "angle_deg", ...num("deg", "Accumulated rotation.") },
+                ...(o.complete ? [{ name: "rate_deg_s", ...num("deg_s", "Rotation rate.") }] : []),
+              ],
+              commands: o.complete ? [{ ...instantBrake, name: "reset", description: "Sets angle_deg to 0." }] : [],
             } satisfies DeviceSpec,
           ]
         : []),
@@ -319,7 +321,11 @@ export class MockProvider implements Provider {
     this.values.set(id("arm.position_deg"), () => this.arm);
     this.values.set(id("arm.speed_deg_s"), 0);
     this.values.set(id("arm.stalled"), () => this.stalled);
-    this.values.set(id("gyro.angle_deg"), () => ((this.right - this.left) / 2) * this.headingPerWheel());
+    this.values.set(
+      id("gyro.angle_deg"),
+      () => ((this.right - this.left) / 2) * this.headingPerWheel() - this.gyroZero,
+    );
+    this.values.set(id("gyro.rate_deg_s"), 0);
   }
 
   private headingPerWheel(): number {
@@ -475,7 +481,7 @@ export class MockProvider implements Provider {
     };
     // Moves `apply(fraction)` over `ms`, stopping where an abort lands.
     // One operation, cut at 250 ms of device time: a longer request only gets that far (the caller chunks).
-    const motion = async (ms: number, apply: (f: number) => void, opMs = this.opMs) => {
+    const motion = async (ms: number, apply: (f: number) => void, opMs = 250) => {
       if (this.stalled) {
         await this.clock.sleep(Math.min(ms, 100), signal);
         return "stalled" as const;
@@ -492,7 +498,7 @@ export class MockProvider implements Provider {
       this.live.delete(live);
       const f = done();
       apply(f);
-      limited = !signal.aborted && f < 1;
+      limited = !signal.aborted && ms > opMs;
       return signal.aborted ? ("preempted" as const) : limited ? ("timeout" as const) : ("completed" as const);
     };
     const local = device.slice(this.id.length + 1);
@@ -503,10 +509,14 @@ export class MockProvider implements Provider {
         r0 = this.right;
       const l = this.travel(l0, Number(args.left_deg)),
         r = this.travel(r0, Number(args.right_deg));
-      const reason = await motion((Math.max(Math.abs(l), Math.abs(r)) / (speed * this.rate)) * 1000, (f) => {
-        this.left = l0 + dir * l * f * this.slip;
-        this.right = r0 + dir * r * f * this.slip;
-      });
+      const reason = await motion(
+        (Math.max(Math.abs(l), Math.abs(r)) / (speed * this.rate)) * 1000,
+        (f) => {
+          this.left = l0 + dir * l * f * this.slip;
+          this.right = r0 + dir * r * f * this.slip;
+        },
+        this.opMs,
+      );
       const out = this.echo
         ? { left_deg: Number(args.left_deg), right_deg: Number(args.right_deg) }
         : { left_deg: this.shown(this.left) - this.shown(l0), right_deg: this.shown(this.right) - this.shown(r0) };
@@ -538,6 +548,10 @@ export class MockProvider implements Provider {
         left_deg: this.shown(this.left) - this.shown(l0),
         right_deg: this.shown(this.right) - this.shown(r0),
       });
+    }
+    if (local === "gyro" && command === "reset") {
+      this.gyroZero = ((this.right - this.left) / 2) * this.headingPerWheel();
+      return finish("completed", {});
     }
     if (local === "arm" && command === "reset_position") {
       this.arm = 0;
