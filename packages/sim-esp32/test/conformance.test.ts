@@ -1,8 +1,9 @@
 // The real Esp32Provider keeps the contract of a Provider, on the emulated board in a world, in emulated time.
-import { describe, test } from "bun:test";
+import { afterEach, describe, test } from "bun:test";
 import { PROVIDER_CHECKS, runCheck, type ProviderRig } from "../../protocol/conformance";
-import { LIMIT, onSim } from "../testkit";
+import { LIMIT, onSim, TestClock } from "../testkit";
 
+afterEach(TestClock.stopAll);
 async function rig(): Promise<ProviderRig> {
   const { clock, sim, link, provider } = onSim();
   await provider.devices();

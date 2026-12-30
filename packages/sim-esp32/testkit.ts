@@ -55,8 +55,18 @@ export const floor = (over: Partial<WorldConfig> = {}): WorldConfig =>
     ...over,
   });
 
-/** Emulated time: whoever sleeps moves it, one timer per macrotask, and a test may leave sleepers behind. */
+/** Emulated time: whoever sleeps moves it, one timer per macrotask. A test file ends them all after each test. */
 export class TestClock {
+  private static readonly going = new Set<TestClock>();
+  /** Whoever still sleeps, sleeps for ever: a board nobody closed would go on beside the next tests. */
+  static stopAll = (): void => {
+    for (const c of TestClock.going) c.stopped = true;
+    TestClock.going.clear();
+  };
+  constructor() {
+    TestClock.going.add(this);
+  }
+  private stopped = false;
   private t = 0;
   private timers: { at: number; wake: () => void }[] = [];
   private running = false;
@@ -71,6 +81,7 @@ export class TestClock {
     this.running = true;
     setImmediate(() => {
       this.running = false;
+      if (this.stopped) return;
       this.timers.sort((a, b) => a.at - b.at);
       const next = this.timers.shift();
       if (!next) return;

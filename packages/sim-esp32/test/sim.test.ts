@@ -1,10 +1,11 @@
 // The emulated ESP32 in a world: how far its counts are from where it really went, and what a twin needs of its board.
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { Value } from "../../protocol/types";
 import { NO_NOISE, World } from "../../sim-world/world";
 import { checkTwinnable, SimEsp32 } from "../sim";
 import { carFile, floor, onSim, TestClock } from "../testkit";
 
+afterEach(TestClock.stopAll);
 const never = () => new AbortController().signal;
 type Rig = ReturnType<typeof onSim>;
 const pair = (r: Rig, command: string, args: Record<string, Value>, signal = never()) =>

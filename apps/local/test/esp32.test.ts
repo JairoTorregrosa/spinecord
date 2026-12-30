@@ -1,0 +1,281 @@
+// An ESP32 robot in the server: how it is configured, that its token is never shown, its link over a real TCP socket to
+// an emulated board, and the twin of the example car driven through MCP.
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TOKEN_ENV } from "../../../packages/driver-esp32/src/token";
+import { SimEsp32 } from "../../../packages/sim-esp32/sim";
+import { carFile, floor, serveBoard } from "../../../packages/sim-esp32/testkit";
+import { World } from "../../../packages/sim-world/world";
+import { loadConfig, REPO, usage } from "../src/config";
+import { doctor, realProbes } from "../src/doctor";
+import { addCommand } from "../src/print-add";
+import { buildFleet, type Fleet } from "../src/sources";
+import { callTool } from "../src/tools";
+import { MAIN, sleep, startServer, until, VIRTUAL_TIME_MAIN, type TestServer } from "./client";
+
+const CAR = join(REPO, "deployments", "example", "robots", "car.json");
+const SECRET = "a-token-only-this-test-has";
+/** One step of the car's encoders on the floor, cm: 18 degrees of a 6.5 cm wheel. */
+const STEP_CM = (18 * Math.PI * 6.5) / 360;
+
+const tmp = mkdtempSync(join(tmpdir(), "spinecord-esp32-"));
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const file = (name: string, content: unknown): string => {
+  const path = join(tmp, name);
+  writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
+  return path;
+};
+const KEY = file("token.txt", `${SECRET}\n`);
+const { address: _, ...homeless } = JSON.parse(readFileSync(CAR, "utf8"));
+const HOMELESS = file("homeless.json", homeless);
+const source = (...argv: string[]) => loadConfig(argv).robots[0] as any;
+function withEnv<T>(token: string | undefined, use: () => T): T {
+  const before = process.env[TOKEN_ENV];
+  const set = (v: string | undefined) =>
+    v === undefined ? delete process.env[TOKEN_ENV] : (process.env[TOKEN_ENV] = v);
+  set(token);
+  try {
+    return use();
+  } finally {
+    set(before);
+  }
+}
+
+describe("configured", () => {
+  test("by its flags, by --robot, and by an entry of a config file", () => {
+    const at = { host: "10.0.0.7", port: 8770 };
+    expect(source("--esp32", CAR, "--token-file", KEY)).toMatchObject({
+      source: "esp32",
+      id: "car",
+      address: { host: "car.local", port: 8770 },
+    });
+    expect(source("--robot", CAR, "--address", "10.0.0.7:9000", "--token-file", KEY).address).toEqual({
+      ...at,
+      port: 9000,
+    });
+    const entry = { source: "robot", robot: "homeless.json", address: "10.0.0.7", token_file: "token.txt", id: "two" };
+    const s = source("--config", file("c.json", { robots: [entry] }));
+    expect(s).toMatchObject({ source: "esp32", id: "two", address: at });
+    expect(s.token.answer("00ff")).toBe(source("--esp32", CAR, "--token-file", KEY).token.answer("00ff"));
+    withEnv(SECRET, () => expect(source("--esp32", CAR).token.answer("00ff")).toBe(s.token.answer("00ff")));
+  });
+  test("without a place or a token it does not start, and the message names both ways to give each", () => {
+    withEnv(undefined, () => {
+      const start =
+        (...argv: string[]) =>
+        () =>
+          loadConfig(argv);
+      expect(start("--esp32", HOMELESS, "--token-file", KEY)).toThrow("--address <host[:port]>, or address in the");
+      expect(start("--esp32", CAR)).toThrow(
+        "give --token-file <a file that holds only the token>, or set " + TOKEN_ENV,
+      );
+      expect(start("--esp32", CAR, "--token-file", join(tmp, "gone"))).toThrow("--token-file: cannot read");
+      expect(start("--esp32", CAR, "--token-file", file("short.txt", "too-short"))).toThrow("16 to 128");
+      const entry = { source: "esp32", robot: CAR };
+      expect(start("--config", file("d.json", { robots: [entry] }))).toThrow("robots[0].token_file");
+      expect(start("--config", file("e.json", { robots: [{ ...entry, token: SECRET }] }))).toThrow(
+        "robots[0].token is not a field",
+      );
+      expect(start("--esp32", file("t.json", { ...homeless, token: SECRET }), "--address", "a")).toThrow(
+        "token is not",
+      );
+      expect(start("--twin", CAR)).not.toThrow(); // a twin's board has a token of its own
+    });
+  });
+  test("a twin of it has no 3D body yet, and says so", () => {
+    expect(() => loadConfig(["--twin", CAR, "--view"])).toThrow('no body for a robot of driver "esp32"');
+  });
+  test("the help, the doctor and --print-add know it, and none shows the token", async () => {
+    expect(usage()).toContain("--esp32 <robot.json>");
+    const robotArgs = ["--esp32", CAR, "--token-file", KEY, "--twin", CAR];
+    const { lines, code } = await doctor({ robotArgs, assistant: false, filesOnly: true }, realProbes());
+    expect(code).toBe(0);
+    expect(lines.map((l) => l.check)).toEqual(["robots", "twin car-sim"]);
+    expect(lines[1]!.reason).toContain(
+      "left motor (left_wheel), right motor (right_wheel), front hc-sr04, gyro mpu6050",
+    );
+    expect(JSON.stringify(lines)).not.toContain(SECRET);
+    const args = ["--esp32", "car.json", "--token-file", "keys/car"];
+    const add = withEnv(SECRET, () => addCommand({ platform: "linux", repo: "/r", args }, "/home/x"));
+    expect(add).toEndWith('--esp32 "/r/car.json" --token-file "/r/keys/car"');
+    expect(add).not.toContain(SECRET);
+  });
+});
+
+const board = (token = SECRET) =>
+  new SimEsp32({
+    world: new World(floor(), 1),
+    robot: carFile(),
+    token,
+    now: () => performance.now(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  });
+
+describe("over a real socket", () => {
+  test("listed offline, online when the board answers, offline when it goes, back when it is back", async () => {
+    const sim = board();
+    let served = await serveBoard(sim);
+    const { port } = served.address;
+    await served.cut();
+    const s = await startServer(["--esp32", CAR, "--address", `127.0.0.1:${port}`, "--token-file", KEY]);
+    try {
+      const listed = async () => (await s.tool("list_robots")).envelope as any;
+      const online = async () => (await listed()).data.robots[0].link === "online";
+      const drive = async (distance_cm: number) =>
+        (await s.tool("drive", { robot_id: "car", distance_cm })).envelope as any;
+      await until("the first attempt to fail", () => s.events("esp32_attach_failed").length > 0);
+      const [robot] = (await listed()).data.robots;
+      expect(robot.link).toBe("offline");
+      expect(robot.connect).toContain(`127.0.0.1:${port}`);
+      expect(robot.connect).toContain("refused");
+
+      served = await serveBoard(sim, { port });
+      await until("the car online", online);
+      expect((await drive(10)).data.reason).toBe("completed");
+
+      const x = sim.world.pose.x;
+      const going = drive(60);
+      await until("the car moving", () => sim.world.pose.x > x + 2);
+      await served.cut();
+      const lost = await going;
+      expect(lost).toMatchObject({ ok: false, error: { code: "robot_offline" } });
+      expect(await online()).toBe(false);
+      await sleep(300);
+      const rest = sim.world.pose.x;
+      await sleep(100);
+      expect(sim.world.pose.x).toBe(rest); // the board braked by itself
+
+      served = await serveBoard(sim, { port });
+      await until("the car back", online);
+      expect((await drive(-10)).data.reason).toBe("completed");
+      expect(s.stdout.join("\n") + s.stderr.join("\n")).not.toContain(SECRET);
+    } finally {
+      await s.closeStdin();
+      await served.cut();
+    }
+  }, 40_000);
+
+  test("a token the board refuses is shown to it once, not at each attempt", async () => {
+    const sim = board("the-token-of-another-board");
+    let hellos = 0;
+    const { link } = sim;
+    sim.link = () => {
+      hellos++;
+      return link.call(sim);
+    };
+    const served = await serveBoard(sim);
+    const log: string[] = [];
+    const args = ["--esp32", CAR, "--address", `127.0.0.1:${served.address.port}`, "--token-file", KEY];
+    const fleet: Fleet = await buildFleet(loadConfig(args), {
+      log: (ev, fields) => log.push(JSON.stringify([ev, fields])),
+      reconnectMs: 20,
+    });
+    try {
+      await until("several attempts", () => log.filter((l) => l.includes("attach_failed")).length >= 4);
+      expect(hellos).toBe(1);
+      const [listing] = ((await callTool(fleet.robots, "list_robots", {})).envelope as any).data.robots;
+      expect(listing).toMatchObject({ link: "offline", connect: expect.stringContaining("token") });
+      expect(JSON.stringify(listing) + log.join()).not.toContain(SECRET);
+    } finally {
+      await fleet.shutdown();
+      await served.cut();
+    }
+  });
+});
+
+describe("the twin of the example car", () => {
+  const robot_id = "car-sim";
+  const caller =
+    (s: TestServer) =>
+    async (name: string, args: Record<string, unknown> = {}) =>
+      (await s.tool(name, { robot_id, ...args })).envelope as any;
+  const near = (what: string, got: number, wanted: number, within: number) => {
+    console.log(`${what}: ${got.toFixed(2)} for ${wanted} (within ${within.toFixed(2)})`);
+    expect(Math.abs(got - wanted)).toBeLessThanOrEqual(within);
+  };
+
+  test("listed, described, and driven: 30 cm, 90 and -90 degrees, a square, and up to the wall", async () => {
+    const s = await startServer(["--twin", CAR], VIRTUAL_TIME_MAIN);
+    try {
+      const call = caller(s);
+      const pose = async () => {
+        const { data } = await call("read_device", { device: "sim.world", channels: ["pose"] });
+        const [x, y, th] = data.readings[0].value as [number, number, number];
+        return { x, y, th };
+      };
+      const off = (deg: number) => deg - 360 * Math.round(deg / 360);
+      const [listed] = ((await s.tool("list_robots")).envelope as any).data.robots;
+      expect(listed).toMatchObject({ id: robot_id, backend: "sim", link: "online" });
+      const { data: d } = await call("describe_robot");
+      expect(d.devices.map((x: any) => x.id)).toEqual(
+        expect.arrayContaining(["esp32.left", "esp32.right", "esp32.pair", "esp32.front", "esp32.gyro"]),
+      );
+      const { data: wheel } = await call("describe_device", { device: "esp32.left" });
+      expect(wheel.channels[0]).toMatchObject({ name: "position_deg", unit: "deg", resolution: 18 });
+
+      // the count's step at each end, and 2 % of slip that the room's noise takes from what the wheels say
+      const straight = (cm: number) => 2 * STEP_CM + 0.02 * Math.abs(cm);
+      // a turn ends by the gyro: two sigma of its scale error in the room (1.7 %), and what the brake is early or late
+      const turning = (deg: number) => 0.034 * Math.abs(deg) + 1.5;
+      let from = await pose();
+      const ahead = await call("drive", { distance_cm: 30 });
+      expect(ahead.data.reason).toBe("completed");
+      near("drive 30, measured cm", ahead.data.measured.distance_cm, 30, STEP_CM);
+      let to = await pose();
+      near("drive 30, went cm", Math.hypot(to.x - from.x, to.y - from.y), 30, straight(30));
+      for (const angle_deg of [90, -90]) {
+        from = to;
+        const turned = await call("turn", { angle_deg });
+        expect(turned.data.reason).toBe("completed");
+        near(`turn ${angle_deg}, measured deg`, turned.data.measured.heading_change_deg, angle_deg, 1.5);
+        to = await pose();
+        near(`turn ${angle_deg}, went deg`, off(to.th - from.th), angle_deg, turning(angle_deg));
+      }
+      expect((await call("drive", { distance_cm: -30 })).data.reason).toBe("completed");
+
+      from = await pose();
+      for (let side = 0; side < 4; side++) {
+        expect((await call("drive", { distance_cm: 25 })).data.reason).toBe("completed");
+        expect((await call("turn", { angle_deg: 90 })).data.reason).toBe("completed");
+      }
+      to = await pose();
+      // opposite sides cancel what they share: two sides' ends each way, and a side leaning by the corners before it
+      const lean = (25 * Math.PI * (1 + 2 + 3) * turning(90)) / 180 / 2;
+      near("square of 25 cm, from its start cm", Math.hypot(to.x - from.x, to.y - from.y), 0, 2 * STEP_CM + lean);
+      near("square of 25 cm, heading deg", off(to.th - from.th), 0, 4 * turning(90));
+
+      const until_ = { device: "front", channel: "distance_cm", op: "lt", value: 20 };
+      const wall = await call("drive", { distance_cm: 100, speed_pct: 20, until: until_ });
+      expect(wall.data.reason).toBe("condition_met");
+      const { data } = await call("read_device", { device: "front" });
+      expect(data.readings[0].value).toBeLessThan(20.5); // the sensor's noise
+      // one reading is up to 60 ms old and the brake takes 60 ms, at 14 cm/s; then the count's step
+      near("until front < 20, stopped at cm", data.readings[0].value, 20, 0.06 * 2 * 14 + STEP_CM);
+    } finally {
+      await s.closeStdin();
+    }
+  }, 40_000);
+
+  test("in real time, a stop in the middle of a drive stops it there", async () => {
+    const s = await startServer(["--twin", CAR], MAIN);
+    try {
+      const call = caller(s);
+      const going = call("drive", { distance_cm: 40, speed_pct: 20 });
+      const position = async () =>
+        (await call("read_device", { device: "esp32.left", channels: ["position_deg"] })).data.readings[0].value;
+      await until("the car moving", async () => (await position()) >= 36);
+      const stopped = await call("stop");
+      expect(stopped).toMatchObject({ ok: true, data: { motors_stopped: true } });
+      const cut = await going;
+      expect(cut.data.reason).toBe("preempted");
+      expect(cut.data.measured.distance_cm).toBeLessThan(30);
+      const at = await position();
+      await sleep(200);
+      expect(await position()).toBe(at);
+    } finally {
+      await s.closeStdin();
+    }
+  }, 20_000);
+});
