@@ -18,6 +18,7 @@ constexpr int kPwmHz = 20000;  // above hearing, within what a DRV8833 follows
 constexpr int kPwmBits = 10;
 constexpr uint32_t kHangMs = 500;  // a control task that does not run for this long restarts the board
 constexpr uint64_t kEchoStartUs = 5000, kEchoMaxUs = 40000;
+constexpr uint64_t kEchoStuckUs = 250000;  // no sensor holds its echo this long: the pin is stuck
 
 // Pins that a motor driver may hang from and that no boot function needs: pulled down until a hello says what they are.
 constexpr uint8_t kFreePins[] = {4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
@@ -34,7 +35,8 @@ struct EchoPin {
   portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
   uint8_t pin = 0;
   bool waiting = false;
-  uint64_t asked = 0, rose = 0, fell = 0;
+  bool late = false;  // the echo of the ping before was not over when this one was sent
+  uint64_t asked = 0, rose = 0, fell = 0, changed = 0;
 } echoes[kMaxSensors];
 
 inline __attribute__((always_inline)) bool pinHigh(uint8_t pin) {
@@ -54,6 +56,7 @@ void IRAM_ATTR onEcho(void* arg) {
   EchoPin& e = *static_cast<EchoPin*>(arg);
   portENTER_CRITICAL_ISR(&e.mux);
   const uint64_t now = static_cast<uint64_t>(esp_timer_get_time());
+  e.changed = now;
   if (e.waiting) {
     if (pinHigh(e.pin)) e.rose = now;
     else if (e.rose) e.fell = now, e.waiting = false;
@@ -95,6 +98,7 @@ class Board final : public Hal {
         pinMode(pin, OUTPUT);
         digitalWrite(pin, LOW);
         if (!ledcAttach(pin, kPwmHz, kPwmBits)) die("no PWM channel");
+        ledcWrite(pin, 0);
         motorPins[motorPinCount] = pin;
         motorPinCount = motorPinCount + 1;
       }
@@ -115,6 +119,7 @@ class Board final : public Hal {
         pinMode(s.pin2, INPUT);
         echoes[i].pin = s.pin2;
         echoes[i].waiting = false;
+        echoes[i].changed = nowUs();
         attachInterruptArg(s.pin2, onEcho, &echoes[i], CHANGE);
       }
       if (s.type == SensorConfig::Type::Touch)
@@ -127,8 +132,12 @@ class Board final : public Hal {
   }
 
   bool end() override {
-    if (!gyro::close()) return false;
-    if (!open_) return true;
+    const bool gyroClosed = gyro::close();
+    if (!open_) return gyroClosed;
+    // a PWM channel keeps its duty for whoever takes it next, so it goes to 0 while it still runs: the gyro's task takes
+    // a tick or more to close, and a period of the PWM is much shorter
+    for (int i = 0; i < c_.motors; i++) drive(i, 0, 0);
+    if (!gyroClosed) return false;
     open_ = false;
     motorPinCount = 0;
     for (int i = 0; i < c_.motors; i++) {
@@ -169,7 +178,7 @@ class Board final : public Hal {
     EchoPin& e = echoes[i];
     const uint8_t trig = c_.sensor[i].pin;
     portENTER_CRITICAL(&e.mux);
-    e.waiting = true, e.asked = nowUs(), e.rose = e.fell = 0;
+    e.waiting = true, e.late = pinHigh(e.pin), e.asked = nowUs(), e.rose = e.fell = 0;
     portEXIT_CRITICAL(&e.mux);
     digitalWrite(trig, HIGH);
     delayMicroseconds(10);
@@ -180,12 +189,14 @@ class Board final : public Hal {
     EchoPin& e = echoes[i];
     portENTER_CRITICAL(&e.mux);
     const uint64_t asked = e.asked, rose = e.rose, fell = e.fell;
-    const bool high = pinHigh(e.pin);
+    const bool high = pinHigh(e.pin), late = e.late;
+    const uint64_t changed = e.changed;
     portEXIT_CRITICAL(&e.mux);
     if (!asked) return false;
-    const uint64_t age = nowUs() - asked;
+    const uint64_t now = nowUs(), age = now - asked;
     if (fell) *out = {Echo::Kind::Pulse, static_cast<uint32_t>(fell - rose)};
-    else if (!rose && !high && age > kEchoStartUs) *out = {Echo::Kind::Dead, 0};
+    else if (high && now > changed + kEchoStuckUs) *out = {Echo::Kind::Dead, 0};
+    else if (!rose && !high && !late && age > kEchoStartUs) *out = {Echo::Kind::Dead, 0};
     else if (age > kEchoMaxUs) *out = {Echo::Kind::Absent, 0};  // high: still listening for an object far away
     else return false;
     portENTER_CRITICAL(&e.mux);
@@ -214,7 +225,7 @@ class Board final : public Hal {
  private:
   Config c_{};
   Provision storing_{};
-  bool open_ = false;
+  bool open_ = false;  // the pins of c_ are taken
 };
 
 Board hal;
