@@ -9,7 +9,7 @@ constexpr float kIntegralS = 0.4f;           // an error of the rated speed adds
 constexpr float kIntegralMax = 60;           // percent
 constexpr uint64_t kFeedbackAfterUs = 150000;  // the speed control waits for the motor's own rise
 constexpr uint64_t kSpeedWindowUs = 20000;
-constexpr uint64_t kStallMinUs = 300000;
+constexpr double kStallMinUs = 300000;
 constexpr uint64_t kSpeedZeroUs = 200000;
 constexpr uint64_t kCoastingUs = 300000;
 }  // namespace
@@ -85,8 +85,9 @@ void Wheel::run(float speed, uint64_t now) {
 }
 
 bool Wheel::stalledAt(float speed, uint64_t now) const {
-  const uint64_t three = static_cast<uint64_t>(3 * config->resolution() / speed * 1e6);
-  return now - best_us_ > std::max(kStallMinUs, three);
+  // in floating point: at a speed near 0 three counts take longer than any whole number of microseconds
+  const double three = 3 * config->resolution() / static_cast<double>(speed) * 1e6;
+  return static_cast<double>(sc::since(best_us_, now)) > std::max(kStallMinUs, three);
 }
 
 }  // namespace sc
