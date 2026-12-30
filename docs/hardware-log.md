@@ -15,11 +15,12 @@ Runs on real robots. A row counts for the commit it names: a check passes for a 
 | EV3 on ev3dev, bridge version 5: version 4 plus a hello that may leave out `pair` | not run |
 | EV3 on ev3dev, bridge version 4 | run on 2026-11-22: stop, `Esc`, the square, `kill -9` of the bridge, the guard (log below); direction by eye, `until`, the watchdog and brick off at start not yet |
 | EV3 on ev3dev, a bridge before version 4 | run on 2026-11-21 (log below) |
+| A robot on an ESP32 (`firmware/esp32` through `apps/local --esp32`) **[hw]** | not run: the firmware's core runs on a computer against a fake robot, and the driver against that and an emulated board (`packages/sim-esp32`); the motors' time constants, their dead zone, the gyro's noise, an HC-SR04 on a real wall and Wi-Fi's delays are estimates |
 | A phone as peripheral page over `--lan` (iPhone and Android, each as hotspot) **[hw]** | not run: the TLS listener, the token, the QR code and the certificate of local-ip.sh are tested with a fake page client and a test certificate; a real phone's resolver, its trust in the certificate and its camera, microphone and speech over that listener are unverified |
 | A phone's own kinds and its sleep: imu, vibrator, torch, the wake lock, a locked screen **[hw]** | not run: tested against a fake browser (`apps/peripheral-page/test`), through the hub with a page whose socket is frozen (`apps/local/test/peripheral-page.test.ts`), and in Chrome with its sensors overridden (`apps/local/bench/results/phone-page.json`); the signs of tilt and heading on a real phone, its torch, its vibration, and what iOS and Android do to a page, its tracks and its wake lock when the screen locks are unverified |
 | Tilt-steering a robot with a phone (a page's imu as a loop input, C5 of `docs/loops.md`) **[hw]** | not run: page channels as loop inputs are tested on the twin with a fake page client; a phone's real push rate of `deviceorientation`, its roll sign as held, and how fast a locked screen silences it are unmeasured |
 
-Everything else about these paths is tested without a brick (and without a phone): the stock driver against the byte-level emulator (`packages/sim-ev3`), the ev3dev bridge against a fake sysfs tree with the local Python (`packages/driver-ev3dev/test`).
+Everything else about these paths is tested without a brick (and without a phone): the stock driver against the byte-level emulator (`packages/sim-ev3`), the ev3dev bridge against a fake sysfs tree with the local Python (`packages/driver-ev3dev/test`), the ESP32 driver against the firmware compiled for the computer (`packages/driver-esp32/test`).
 
 ## To run
 
@@ -55,6 +56,26 @@ One pass per path (USB through the bridge page; ev3dev with the bridge in this r
 | tilt-steer a real robot **[hw]** | `--ev3 --pages --lan`, one phone on its hotspot joins as `phone` and lends its motion sensor; `run_loop` C5 with `duration_ms: 20000`, the robot on the floor; hold the phone flat, roll it 20° each way, lower its top edge 20°, press button 1; start again and lock its screen | flat: both wheels at rest; a roll: the wheels turn apart, the robot toward the lower side (else the signs of `k_left` and `k_right` are swapped for this grip); the top edge down: the robot drives forward; button 1: the loop ends with guard `stop_button`; the locked screen: the loop ends `input_lost` within about 0.5 s and both wheels brake. Write the phone, its browser, the report's `period_ms` and the trace's spacing of distinct `roll` values (the push rate) | ☐ | n/a |
 | balancing (C1) **[hw]** | a robot that stands on two wheels, motors on B and C, gyro mounted to measure pitch. C1 of `docs/loops.md` is printed at 100 Hz, above what the robot declares: run it at `max_rate_hz`, 50 on USB after the loop-rate row has passed, the probed rate on ev3dev after the `loop_probe` row, with the four gains retuned together for that rate. `run_loop` C1 with `duration_ms: 60000`, `supervise_loop` while it runs; push it over once | it stays up for 60 s; pushed over, the loop ends with guard `fallen` and both wheels brake. Write the robot file, the rate and the tuned spec (its gains) | ☐ | ☐ |
 | an infrared remote on channel 2 | `hardware.ir_channel: 2` in the robot file, the remote's switch on 2; `read_device` `remote_buttons` with `allow_mode_switch` while a button is held | the button's code; with the switch on 1 the reading is 0 | ☐ | ☐ |
+
+### A robot on an ESP32
+
+The car of `deployments/example/robots/car.json`, wired as `firmware/esp32/README.md` says, first with its wheels off the floor, a hand on the switch of the motor supply. None of these has run.
+
+| Check | How | Passes when | ESP32 |
+| --- | --- | --- | --- |
+| connect **[hw]** | provision the board, start the server with `--esp32`; `describe_robot`, `read_all` | `online`; two motors, the pair with `rotate`, `front` and `gyro`, no `error`; the distance follows a hand | ☐ |
+| direction **[hw]** | wheels up: `command_device` `run_degrees` 360 at 25 % on each motor | each turns forward once; else set its `invert` | ☐ |
+| `rated_deg_s` **[hw]** | wheels up: `run_time` 2000 ms at the speed limit, `speed_deg_s` read in the middle; then on the floor | the measured speed within 15 % of the asked share; write the number into the file | ☐ |
+| time constants **[hw]** | wheels up, `position_deg` read every 20 ms: a start to 40 %, a brake, and a `run_degrees` with `brake: false` | the three times go in the log and replace `GEAR_MOTOR` in `packages/sim-esp32/sim.ts` (80, 600 and 60 ms are estimates) | ☐ |
+| the square **[hw]** | on the floor, `drive` 25 cm and `turn` 90°, four times | every move `completed`; each side within 2 cm and each turn within 5° by ruler and protractor | ☐ |
+| a slow arc **[hw]** | `arc` with a 10 cm radius, 90°, at 15 % | `completed`, not `stalled` | ☐ |
+| `until` **[hw]** | `drive` 100 cm at 20 % `until` the front distance < 20 cm, toward a wall | `condition_met`; it stands 17 to 20 cm from the wall | ☐ |
+| a blocked wheel **[hw]** | hold a wheel during a `drive` | `stalled` within about 1 s, both motors off | ☐ |
+| stop **[hw]** | the `stop` tool during a 100 cm `drive` | `motors_stopped: true`, wheels at rest, the move answers `preempted` | ☐ |
+| the watchdog **[hw]** | `kill -STOP` of the server during a 100 cm `drive`; then, another time, the access point switched off | the wheels brake within about 1 s; after `kill -CONT` or with the network back the robot is `online` by itself | ☐ |
+| `kill -9` of the server **[hw]** | during a 100 cm `drive` | the connection closes and the wheels brake at once | ☐ |
+| motor supply off mid-drive **[hw]** | the switch | the move ends `stalled`; the link stays `online` | ☐ |
+| two servers **[hw]** | start a second one with the same token | the first goes `offline`, naming another client as a cause | ☐ |
 
 ## Log
 
