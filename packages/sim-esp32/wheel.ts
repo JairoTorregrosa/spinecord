@@ -15,6 +15,7 @@ const OVERDUE_US = 100_000; // and this much later
 const PUSH_MIN = 60; // percent: the limit, unless the config allows or asks for more
 const PUSH_US = 200_000; // from the power it had to the limit
 const PUSHED_US = 150_000; // at the limit, before the wheel counts as stalled
+const TRIED_US = 75_000; // at the limit, before another wheel's stall says that this one failed too
 const PUSH_EVERY_US = 5_000_000; // after a push that ended in a stall, before the next one the same way
 const PUSHES = 3; // each way in that time when the end of a motion cut them short
 const KEEP_PUSH = 1 / 3; // of the push stays when the wheel moves: some of it was needed
@@ -199,7 +200,9 @@ export class Wheel {
   stalledNow(now: number): void {
     this.stalled = true;
     this.asked = 0;
-    // all the power it may get did not turn it: the push failed. One that a motion's end cut short says nothing
-    if (this.pushing && this.full_us !== 0) this.pushes[this.direction] = { since_us: now, left: 0 };
+    // all the power it may get did not turn it: the push failed. One that a motion's end cut short says
+    // nothing, nor one that had only got there when the other wheel of a pair stalled: a free wheel counts a little later
+    if (this.pushing && this.full_us !== 0 && now - this.full_us > TRIED_US)
+      this.pushes[this.direction] = { since_us: now, left: 0 };
   }
 }

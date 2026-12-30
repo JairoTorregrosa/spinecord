@@ -444,24 +444,30 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
       ],
     }));
 
-  test("nor one whose push had just begun when the other one stalled", () =>
-    run({
-      name: "uneven pair",
-      config: car,
-      steps: [
-        ...hello,
-        { expect: { id: 1, ok: true } },
-        { world: { dead_duty_pct: 55, block: "left" } },
-        { send: { op: "command", id: 2, ...runPair(360, 20, 120) } },
-        ...beats(2),
-        { expect: { id: 2, result: { reason: "stalled", measured: { left_deg: 0, right_deg: 0 } } } },
-        {
-          send: { op: "command", id: 3, device: "right", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } },
-        },
-        ...beats(3),
-        { expect: { id: 3, result: { reason: "completed" } } },
-      ],
-    }));
+  test("nor one whose push had just begun, or just got to its limit, when the other one stalled", async () => {
+    for (const [dead_duty_pct, speed_pct, left, right] of [
+      [55, 20, 360, 120],
+      [55, 10, 720, 432],
+      [58, 10, 720, 432],
+    ] as const)
+      await run({
+        name: `turns with ${dead_duty_pct} %, ${left} and ${right} deg`,
+        config: car,
+        steps: [
+          ...hello,
+          { expect: { id: 1, ok: true } },
+          { world: { dead_duty_pct, block: "left" } },
+          { send: { op: "command", id: 2, ...runPair(left, speed_pct, right) } },
+          ...beats(2),
+          { expect: { id: 2, result: { reason: "stalled", measured: { left_deg: 0, right_deg: 0 } } } },
+          {
+            send: { op: "command", id: 3, device: "right", command: "run_degrees", args: { degrees: 90, speed_pct } },
+          },
+          ...beats(6),
+          { expect: { id: 3, result: { reason: "completed" } } },
+        ],
+      });
+  });
 
   test("a motion that ends in the middle of a push costs the next one nothing", async () => {
     const moved = { reason: "completed", measured: { degrees: { min: 180, max: 216 } } };

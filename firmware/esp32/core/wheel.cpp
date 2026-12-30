@@ -17,6 +17,7 @@ constexpr uint64_t kOverdueUs = 100000;      // and this much later
 constexpr float kPushMin = 60;               // percent: the limit, unless the config allows or asks for more
 constexpr float kPushUs = 200000;            // from the power it had to the limit
 constexpr uint64_t kPushedUs = 150000;       // at the limit, before the wheel counts as stalled
+constexpr uint64_t kTriedUs = 75000;         // at the limit, before another wheel's stall says that this one failed too
 constexpr uint64_t kPushEveryUs = 5000000;   // after a push that ended in a stall, before the next one the same way
 constexpr int kPushes = 3;                   // each way in that time when the end of a motion cut them short
 constexpr float kKeepPush = 1 / 3.0f;        // of the push stays when the wheel moves: some of it was needed
@@ -128,8 +129,9 @@ void Wheel::run(float speed, uint64_t now) {
 
 void Wheel::stalledNow(uint64_t now) {
   stalled = true, asked_ = 0;
-  // all the power it may get did not turn it: the push failed. One that a motion's end cut short says nothing
-  if (pushing_ && full_us_ != 0) pushes_[dir_ > 0] = {now, 0};
+  // all the power it may get did not turn it: the push failed. One that a motion's end cut short says
+  // nothing, nor one that had only got there when the other wheel of a pair stalled: a free wheel counts a little later
+  if (pushing_ && full_us_ != 0 && now - full_us_ > kTriedUs) pushes_[dir_ > 0] = {now, 0};
 }
 
 bool Wheel::blocked(uint64_t now) const {

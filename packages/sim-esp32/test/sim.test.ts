@@ -137,6 +137,34 @@ test("motors that need more power than the file says still get the robot away fr
   }
 });
 
+test("a stall says which motors may need more power, and no other end does", async () => {
+  const r = onSim({ dead_duty_pct: 70 });
+  const both = "hardware.motors.left.min_duty_pct and hardware.motors.right.min_duty_pct";
+  for (const [left_deg, right_deg, named] of [
+    [360, 360, both],
+    [360, 0, "(raise hardware.motors.left.min_duty_pct)"],
+    [0, -360, "(raise hardware.motors.right.min_duty_pct)"],
+  ] as const) {
+    const run = await pair(r, "run_pair", { left_deg, right_deg, speed_pct: 20 });
+    expect(run).toMatchObject({ reason: "stalled", check: expect.stringContaining(named) });
+  }
+  const free = onSim();
+  const left = (command: string, args: Record<string, Value>, signal = never()) =>
+    free.provider.command("esp32.left", command, args, signal);
+  const cut = new AbortController();
+  const going = left("run_degrees", { degrees: 3600, speed_pct: 40 }, cut.signal);
+  await free.clock.sleep(300);
+  cut.abort();
+  const ends = [
+    await going,
+    await left("run_degrees", { degrees: 90, speed_pct: 40 }),
+    await left("run_degrees", { degrees: 36000, speed_pct: 40 }),
+    await left("brake", {}),
+  ];
+  expect(ends.map((e) => e.reason)).toEqual(["preempted", "completed", "timeout", "completed"]);
+  for (const e of ends) expect(e).not.toHaveProperty("check");
+});
+
 test("distances come from the world, and nothing in 400 cm is absent and says why", async () => {
   const r = onSim();
   const [far] = await r.provider.read("esp32.front");
