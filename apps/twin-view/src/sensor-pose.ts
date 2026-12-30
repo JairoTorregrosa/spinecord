@@ -1,6 +1,6 @@
 // Where the distance sensor (ultrasonic or infrared) is and where it looks: one pose that the physics reads from,
 // the page draws the sensor at, and the page draws the rays from. The pose is the robot's `body` after
-// apps/local/src/twin-build.ts has resolved it (`resolveDistancePose`): its eye's point, x cm ahead of the axle,
+// apps/local/src/drivers/ev3-family.ts has resolved it (`resolveDistancePose`): its eye's point, x cm ahead of the axle,
 // y cm to the left, z cm up, and the heading it looks along, yaw degrees counter-clockwise from ahead. The eye is
 // the part's own point in the LEGO parts map: the infrared's front face, the ultrasonic's beam centre.
 //

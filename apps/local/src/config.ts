@@ -2,18 +2,31 @@
 // built, and every failure names the flag or the field. A relative path on the command line is taken from the
 // repository root, one in a config file from that file's folder: the working directory of the process (the folder
 // an MCP client was started in) decides nothing.
-import { accessSync, constants, readdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import nodePath, { dirname, join } from "node:path";
-import { parseArgs } from "node:util";
-import { parseRobotFile, type RobotFile } from "../../../packages/driver-ev3/robot-file";
-import type { Ev3devHardware } from "../../../packages/driver-ev3dev/src/provider";
-import type { SshOptions } from "../../../packages/driver-ev3dev/src/ssh";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parseArgs, type ParseArgsConfig } from "node:util";
+import { DEFAULT_FAMILY, type RobotFileBase } from "../../../packages/protocol/robot-file";
 import type { RobotProfile } from "../../../packages/protocol/types";
 import { parseWorld, WORLD_SCHEMA } from "../../../packages/sim-world/world";
+import { DRIVERS, type DriverSource } from "./drivers";
+import {
+  driverById,
+  familiesOf,
+  familyOf,
+  flagList,
+  type Driver,
+  type HardwareSource,
+  type OptionsContext,
+  type Registry,
+  type RobotFamily,
+  type TwinSource,
+} from "./drivers/driver";
+import { DEFAULT_PORT, EXAMPLE_ROBOT, fromRepo, int, isObj, pathFrom, REPO } from "./inputs";
 import type { LanConfig } from "./lan";
 import { DEFAULT_PAGE_PORT } from "./pages";
-import { readBuild, withBuild, type TwinBuild, type Unconfirmed } from "./twin-build";
+import { readBuild, withBuild, type TwinBuild } from "./twin-build";
+
+export { DEFAULT_PORT, pathFrom, REPO, type PathRules } from "./inputs";
 
 /** Port of the 3D view of the twins (`--view`), on 127.0.0.1. */
 export const DEFAULT_VIEW_PORT = 8769;
@@ -40,25 +53,9 @@ function chatConfig(where: string, model: unknown, usd: unknown): ChatConfig {
   return { model: m, usd: n };
 }
 
-export const DEFAULT_PORT = 8767;
-/** The repository root: where a relative path on the command line is taken from. */
-export const REPO = join(import.meta.dir, "..", "..", "..");
-/** The path rules of one operating system (`node:path`'s `posix` or `win32`); tests pass the other one. */
-export type PathRules = Pick<typeof nodePath, "resolve" | "join">;
-/**
- * `p` when it is absolute, `p` inside the home folder when it starts with `~` (`~/x`, `~\\x`: a shell expands
- * neither inside `--flag=~/x` nor in a config file), else `p` inside `base`. Never the working directory: `base`
- * and `home` are absolute.
- */
-export function pathFrom(base: string, p: string, rules: PathRules = nodePath, home: string = homedir()): string {
-  if (p === "~") return home;
-  if (p.startsWith("~/") || p.startsWith("~\\")) return rules.join(home, p.slice(2));
-  return rules.resolve(base, p);
-}
-const fromRepo = (p: string): string => pathFrom(REPO, p);
 /** What a bare `bun apps/local/main.ts` runs: the example robot's twin in an empty walled room. */
 export const EXAMPLE = {
-  robot: join(REPO, "deployments", "example", "robots", "r1.json"),
+  robot: EXAMPLE_ROBOT,
   /** The robot of `--pages` without a file: no body, only the devices of the pages that join it. */
   pages: join(REPO, "deployments", "example", "robots", "pages.json"),
   world: join(import.meta.dir, "..", "examples", "room.json"),
@@ -68,7 +65,9 @@ export const EXAMPLE = {
 export const MAX_NAME = 22;
 const NAME_CHARS = /^[\p{L}\p{M}\p{N} '.-]+$/u;
 const NAME_RULE = `1 to ${MAX_NAME} letters (accents too), digits, spaces, ' . or -`;
-export const USAGE = `usage: bun apps/local/main.ts [robots...]        MCP server over stdio; logs on stderr
+export const usage = (
+  drivers: Registry = DRIVERS,
+): string => `usage: bun apps/local/main.ts [robots...]        MCP server over stdio; logs on stderr
 
   --help                         this text
   --print-add [robots...]        print the "claude mcp add" command that registers this server with those
@@ -84,20 +83,14 @@ export const USAGE = `usage: bun apps/local/main.ts [robots...]        MCP serve
 
   (no arguments)                 the example robot's twin (deployments/example/robots/r1.json) in
                                  apps/local/examples/room.json
+  --robot <robot.json>           the robot of that file, with the first driver of the family its "driver" names
+                                 (${families(drivers)}; absent: ${DEFAULT_FAMILY}); it takes that driver's flags below
   --twin [robot.json]            a simulated twin of that robot, id "<profile.id>-sim"
     --world <world.json>         its world, schema spinecord/world@1 (default apps/local/examples/room.json);
                                  every world of that file's folder is a map sim.world use_map (and load_world)
                                  takes by its file name
     --seed <n>                   seed of the world's noise (default 1)
-  --ev3 [robot.json]             a stock-firmware EV3 on USB, lent by a page in Chrome or Edge (WebHID)
-    --port <n>                   port of that page on 127.0.0.1 (default ${DEFAULT_PORT})
-  --ev3dev [robot.json]          an EV3 running ev3dev, over ssh; a brick that is off or out of reach is
-                                 listed offline and connected as soon as it answers
-    --ssh <user@host[:port]>     where it is (required with --ev3dev); ssh must connect with a key, without
-                                 asking for a password or about the host key
-    --ssh-key <file>             private key file, which must exist (default: ssh's own keys and agent)
-    --install-bridge             copy the bridge to the brick before connecting
-  --pages [robot.json]           a robot with no body (default deployments/example/robots/pages.json),
+${drivers.map((d) => `${d.help.flags}\n`).join("")}  --pages [robot.json]           a robot with no body (default deployments/example/robots/pages.json),
                                  id "<profile.id>", whose devices are lent by browser pages; with it
                                  every robot of the process takes pages
     --page-port <n>              port of the page listener on 127.0.0.1 (default ${DEFAULT_PAGE_PORT}; 0 takes
@@ -135,62 +128,47 @@ export const USAGE = `usage: bun apps/local/main.ts [robots...]        MCP serve
                                    "cert"?: path, "key"?: path, "host"?: s}, "origin"?: url, "ext"?: path},
                                    "robots": [
                                    {"source": "twin", "robot": path, "world": path, "seed"?: n, "id"?: s},
-                                   {"source": "ev3", "robot": path, "id"?: s},
-                                   {"source": "ev3dev", "robot": path, "id"?: s, "install_bridge"?: bool,
-                                    "ssh": {"host": s, "user": s, "port"?: n, "identity_file"?: path}},
-                                   {"source": "pages", "robot": path, "id"?: s}]}
+                                   {"source": "robot", "robot": path, "id"?: s, <the fields of its driver>},
+${drivers.map((d) => `                                   ${d.help.config},\n`).join("")}                                   {"source": "pages", "robot": path, "id"?: s}]}
                                  "pages" or a robot of source "pages" makes every robot take pages
 
-A robot file is {hardware, profile, pair?, twin?, description?, name?}; one for --pages is {profile, description?, name?}. For --ev3dev its hardware also needs speech_volume_pct. pair and
-profile.drivetrain are for a robot with a synced pair of wheels: deployments/example/robots/arm.json has neither.
---twin, --ev3 and --ev3dev without a file use the example robot, deployments/example/robots/r1.json.
+${fileShapes(drivers)}
+${flagList(["twin", ...drivers.filter((d) => d.example === EXAMPLE.robot).map((d) => d.id)])} without a file use the example robot, deployments/example/robots/r1.json.
 
 Paths: an absolute path is used as it is, and a leading ~ is the home folder. A relative path on the command line is taken from the repository
 root, a relative path inside a --config file from that file's folder. The folder the server is started in
 decides nothing. A file that is not there ends the start with its absolute path. The repository root is
   ${REPO}`;
+function families(drivers: Registry): string {
+  return familiesOf(drivers)
+    .map((f) => f.id)
+    .join(", ");
+}
+/** The robot file of each family: the default one first, which needs no `driver`. */
+function fileShapes(drivers: Registry): string {
+  return familiesOf(drivers)
+    .map(
+      ({ id, help }, i) =>
+        `A robot file${id === DEFAULT_FAMILY ? "" : ` of driver "${id}"`} is ${help.shape}${i === 0 ? "; one for --pages is {profile, description?, name?}" : ""}. ${help.notes}`,
+    )
+    .join("\n");
+}
+export const USAGE = usage();
 
 /** --help: main.ts prints the usage and exits 0. */
 export class HelpAsked extends Error {}
 
-/** Every robot source has the name the person gave the robot: its file's `name`, or `--name`; null when none. */
-export type RobotSource = (
-  | {
-      source: "twin";
-      id: string;
-      robot: RobotFile;
-      /** The world's JSON with the robot's build (its file's `twin`) in place, checked against the profile. */
-      world: unknown;
-      seed: number;
-      /** true when the build came from the robot file's `twin`, false when from the world. */
-      ownBuild?: boolean;
-      /** What of the build nobody confirmed (its file's `twin.unconfirmed`); empty for a twin that is not a draft. */
-      unconfirmed?: Unconfirmed[];
-      /**
-       * The robot file's `twin`, checked (null without one): its `drive` is what the drivetrain physically is, and
-       * every world `load_world` takes gets its build, like the one the twin started in.
-       */
-      build?: TwinBuild | null;
-      /**
-       * Every world of the folder its world file is in, its own included, by file name without `.json` (their
-       * JSON as read, checked against the schema, not yet against this robot): the rooms `load_world` takes by name.
-       */
-      worlds?: Record<string, unknown>;
-    }
-  | { source: "ev3"; id: string; robot: RobotFile }
-  | {
-      source: "ev3dev";
-      id: string;
-      robot: RobotFile;
-      hardware: Ev3devHardware;
-      ssh: SshOptions;
-      installBridge: boolean;
-    }
-  | { source: "pages"; id: string; profile: RobotProfile }
-) & { name: string | null };
+/** A robot with no body: the devices of the pages that join it. */
+export interface PagesSource {
+  source: "pages";
+  id: string;
+  profile: RobotProfile;
+  name: string | null;
+}
+export type RobotSource = TwinSource | PagesSource | DriverSource;
 export interface LocalConfig {
   robots: RobotSource[];
-  /** Port of the page that lends a stock EV3. Bound only when a robot of source "ev3" exists. */
+  /** Port of the page a driver lends its robot through. Bound only for a robot of a driver with one (`Driver.page`). */
   port: number;
   /** `--log-file`, absolute: the file that gets every JSON log line of stderr too. */
   logFile?: string;
@@ -236,8 +214,6 @@ function nameOf(raw: unknown, where: string): string | null {
   if (!isObj(raw) || raw.name === undefined) return null;
   return parseRobotName(raw.name, `${where}: name`);
 }
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
 function readJson(where: string, path: string): unknown {
   let text: string;
   try {
@@ -250,12 +226,6 @@ function readJson(where: string, path: string): unknown {
   } catch (e) {
     throw new Error(`${where}: ${path} is not valid JSON: ${(e as Error).message}`, { cause: e });
   }
-}
-function int(where: string, raw: unknown, min: number, max: number): number {
-  const n = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
-  if (typeof n !== "number" || !Number.isInteger(n) || n < min || n > max)
-    throw new Error(`${where} must be an integer ${min}..${max}, got ${JSON.stringify(raw)}`);
-  return n;
 }
 /** `--page-origin`: an https origin and nothing else (no path, query or fragment). */
 export function parseOrigin(where: string, raw: string): string {
@@ -333,33 +303,65 @@ export function parsePagesRobot(json: unknown, where: string): RobotProfile {
 }
 
 interface ReadRobot {
-  file: RobotFile;
+  file: RobotFileBase;
   raw: unknown;
   name: string | null;
   build: TwinBuild | null;
+  family: RobotFamily;
   path: string;
+  /** Prefix of messages about this file. */
+  where: string;
 }
-function robotFile(where: string, path: string): ReadRobot {
-  const raw = readJson(where, path);
-  const file = parseRobotFile(raw, `${where} ${path}`);
-  return { file, raw, build: readBuild(raw, `${where} ${path}`), path, name: nameOf(raw, `${where} ${path}`) };
+function robotFile(drivers: Registry, flag: string, path: string): ReadRobot {
+  const raw = readJson(flag, path);
+  const where = `${flag} ${path}`;
+  const family = familyOf(drivers, raw, where);
+  const parsed = family.parse(raw, where);
+  // `driver` stays in the parsed file when the file has it: a twin's source says its family there
+  const file = isObj(raw) && raw.driver !== undefined ? { ...parsed, driver: family.id } : parsed;
+  return { file, raw, build: readBuild(raw, where, family), family, path, where, name: nameOf(raw, where) };
 }
-/** The world a twin of `r` runs in: the room read from `path`, with the robot's build in place. */
-function twinWorld(
-  r: ReadRobot,
-  where: string,
-  path: string,
-): Pick<Source<"twin">, "world" | "ownBuild" | "unconfirmed" | "build" | "worlds"> {
+/** The twin of `r` in the room read from `path`, with the robot's build in place. */
+function twinSource(r: ReadRobot, where: string, path: string, seed: number, id?: string): TwinSource {
+  const kind = r.family.twin;
+  if (!kind) throw new Error(`${r.where}: a robot of driver "${r.family.id}" has no simulated twin`);
   return {
-    world: withBuild(world(where, path), r.build, r.file, { robot: r.path, world: `${where} ${path}` }),
+    source: "twin",
+    id: id ?? twinId(r.file.profile.id),
+    robot: r.file,
+    world: withBuild(world(where, path), r.build, r.file, { robot: r.path, world: `${where} ${path}` }, kind),
     worlds: siblingWorlds(where, path),
     build: r.build,
     ownBuild: r.build !== null,
     unconfirmed: r.build?.unconfirmed ?? [],
+    seed,
+    name: r.name,
   };
 }
-type Source<K extends RobotSource["source"]> = Extract<RobotSource, { source: K }>;
-/** A private key ssh is told to use. Checked here: ssh itself goes on with its default keys when the file is missing. */
+/** The robot `r` on hardware, reached by `d`. */
+function hardwareSource(
+  d: Driver,
+  r: ReadRobot,
+  options: (c: OptionsContext) => object,
+  c: Pick<OptionsContext, "at" | "path">,
+  id?: string,
+): RobotSource {
+  if (d.family.id !== r.family.id)
+    throw new Error(
+      `${r.where}: this file is of driver "${r.family.id}", and ${d.id} drives robots of "${d.family.id}": start it with --robot ${r.path} (source "robot" in a config file), or, if it is a robot of "${d.family.id}", correct "driver" in the file`,
+    );
+  const s: HardwareSource = {
+    source: d.id,
+    id: id ?? r.file.profile.id,
+    robot: r.file,
+    name: r.name,
+    ...options({ robot: r.file, raw: r.raw, where: r.where, ...c }),
+  };
+  // the registry's drivers make exactly the sources of DriverSource
+  return s as DriverSource;
+}
+/** The driver `--robot` and source "robot" take: the first of the file's family. */
+const driverFor = (drivers: Registry, r: ReadRobot): Driver => drivers.find((d) => d.family.id === r.family.id)!;
 /** `--page-ext`: a folder that is there. Its files are listed at each request, so an edit shows on a reload. */
 function extFolder(where: string, path: string): string {
   let dir: boolean;
@@ -369,15 +371,6 @@ function extFolder(where: string, path: string): string {
     throw new Error(`${where}: cannot read the folder ${path}: ${(e as Error).message}`, { cause: e });
   }
   if (!dir) throw new Error(`${where}: ${path} is not a folder`);
-  return path;
-}
-function keyFile(where: string, path: string): string {
-  try {
-    if (!statSync(path).isFile()) throw new Error("not a file");
-    accessSync(path, constants.R_OK);
-  } catch (e) {
-    throw new Error(`${where}: cannot read ${path}: ${(e as Error).message}`, { cause: e });
-  }
   return path;
 }
 function world(where: string, path: string): unknown {
@@ -443,29 +436,9 @@ export function mapNameMismatches(worlds: Record<string, unknown>): { map: strin
     .map(([map, w]) => ({ map, name: String((w as { name?: unknown }).name) }))
     .filter((m) => m.map !== m.name);
 }
-function ev3devHardware(where: string, file: RobotFile, raw: unknown): Ev3devHardware {
-  const speech = isObj(raw) && isObj(raw.hardware) ? raw.hardware.speech_volume_pct : undefined;
-  if (typeof speech !== "number" || !(speech >= 1 && speech <= 100))
-    throw new Error(
-      `${where}: hardware.speech_volume_pct is required for an ev3dev brick (1..100), got ${JSON.stringify(speech)}`,
-    );
-  return {
-    low_battery_v: file.hardware.low_battery_v,
-    max_tone_ms: file.hardware.max_tone_ms,
-    speech_volume_pct: speech,
-    ...(file.hardware.ir_channel === undefined ? {} : { ir_channel: file.hardware.ir_channel }),
-  };
-}
 const twinId = (base: string): string => (base.endsWith("-sim") ? base : `${base}-sim`);
 
-/** "user@host" or "user@host:port". The driver checks the characters of each part. */
-export function parseSshTarget(where: string, target: string): SshOptions {
-  const m = target.match(/^([^@\s]+)@([^@\s:]+)(?::(\d+))?$/);
-  if (!m) throw new Error(`${where} must look like user@host or user@host:port, got ${target}`);
-  return { user: m[1]!, host: m[2]!, ...(m[3] ? { port: int(`${where} port`, m[3], 1, 65535) } : {}) };
-}
-
-function fromFile(file: string): LocalConfig {
+function fromFile(file: string, drivers: Registry): LocalConfig {
   const where = `--config ${file}`;
   const json = readJson("--config", file);
   if (!isObj(json)) throw new Error(`${where}: must be an object {"robots": [...]}`);
@@ -553,52 +526,23 @@ function fromFile(file: string): LocalConfig {
         name: nameOf(json, `${where}: ${f}.robot ${robotPath}`),
       };
     }
-    const read = robotFile(`${where}: ${f}.robot`, robotPath);
-    const { file, raw, name } = read;
-    switch (r.source) {
-      case "twin":
-        return {
-          source: "twin",
-          id: r.id ?? twinId(file.profile.id),
-          robot: file,
-          ...twinWorld(read, `${where}: ${f}.world`, at(r.world, `${f}.world`)),
-          seed: r.seed === undefined ? 1 : int(`${where}: ${f}.seed`, r.seed, 0, 0xffffffff),
-          name,
-        };
-      case "ev3":
-        return { source: "ev3", id: r.id ?? file.profile.id, robot: file, name };
-      case "ev3dev": {
-        if (!isObj(r.ssh) || typeof r.ssh.host !== "string" || typeof r.ssh.user !== "string")
-          throw new Error(`${where}: ${f}.ssh must be {"host": string, "user": string, "port"?, "identity_file"?}`);
-        if (r.install_bridge !== undefined && typeof r.install_bridge !== "boolean")
-          throw new Error(`${where}: ${f}.install_bridge must be true or false`);
-        return {
-          source: "ev3dev",
-          id: r.id ?? file.profile.id,
-          robot: file,
-          hardware: ev3devHardware(`${where}: ${f}.robot ${robotPath}`, file, raw),
-          ssh: {
-            host: r.ssh.host,
-            user: r.ssh.user,
-            ...(r.ssh.port !== undefined ? { port: int(`${where}: ${f}.ssh.port`, r.ssh.port, 1, 65535) } : {}),
-            ...(r.ssh.identity_file !== undefined
-              ? {
-                  identityFile: keyFile(
-                    `${where}: ${f}.ssh.identity_file`,
-                    at(r.ssh.identity_file, `${f}.ssh.identity_file`),
-                  ),
-                }
-              : {}),
-          },
-          installBridge: r.install_bridge === true,
-          name,
-        };
-      }
-      default:
-        throw new Error(
-          `${where}: ${f}.source must be "twin", "ev3", "ev3dev" or "pages", got ${JSON.stringify(r.source)}`,
-        );
+    const sources = ["twin", "robot", ...drivers.map((d) => d.id)];
+    if (typeof r.source !== "string" || !sources.includes(r.source))
+      throw new Error(
+        `${where}: ${f}.source must be ${sources.map((s) => JSON.stringify(s)).join(", ")} or "pages", got ${JSON.stringify(r.source)}`,
+      );
+    const read = robotFile(drivers, `${where}: ${f}.robot`, robotPath);
+    if (r.source === "twin") {
+      const room = at(r.world, `${f}.world`);
+      const seed = r.seed === undefined ? 1 : int(`${where}: ${f}.seed`, r.seed, 0, 0xffffffff);
+      return twinSource(read, `${where}: ${f}.world`, room, seed, r.id);
     }
+    const d = r.source === "robot" ? driverFor(drivers, read) : driverById(drivers, r.source);
+    const c = {
+      at: (name: string) => `${where}: ${f}.${name}`,
+      path: (value: unknown, name: string) => at(value, `${f}.${name}`),
+    };
+    return hardwareSource(d, read, (o) => d.fromEntry(r, o), c, r.id);
   });
   return {
     robots,
@@ -608,14 +552,33 @@ function fromFile(file: string): LocalConfig {
   };
 }
 
-const ROBOT_FLAGS = ["--twin", "--ev3", "--ev3dev", "--pages"];
-/** `--twin`, `--ev3`, `--ev3dev` and `--pages` with no file after them get the example robot. */
-function withExampleRobot(argv: string[]): string[] {
+/** A robot flag with no file after it gets its example robot, when it has one. */
+function withExampleRobot(argv: string[], drivers: Registry): string[] {
+  const examples = new Map([
+    ["--twin", EXAMPLE.robot],
+    ["--pages", EXAMPLE.pages],
+    ...drivers.flatMap((d) => (d.example === undefined ? [] : [[`--${d.id}`, d.example] as const])),
+  ]);
   return argv.map((arg, i) => {
     const next = argv[i + 1];
-    if (!ROBOT_FLAGS.includes(arg) || (next !== undefined && !next.startsWith("-"))) return arg;
-    return `${arg}=${arg === "--pages" ? EXAMPLE.pages : EXAMPLE.robot}`;
+    const example = examples.get(arg);
+    return example === undefined || (next !== undefined && !next.startsWith("-")) ? arg : `${arg}=${example}`;
   });
+}
+
+type Options = NonNullable<ParseArgsConfig["options"]>;
+/** The server's own flags with each driver's: `--<id>` and its options. Two meanings of one flag end the start. */
+function withDriverFlags<T extends Options>(own: T, drivers: Registry): T {
+  const out: Options = { ...own };
+  for (const d of drivers)
+    for (const [flag, type] of [[d.id, "string"], ...Object.entries(d.flags).map(([k, f]) => [k, f.type])] as [
+      string,
+      "string" | "boolean",
+    ][]) {
+      if (flag in out) throw new Error(`driver ${d.id}: --${flag} is already a flag of this server`);
+      out[flag] = { type };
+    }
+  return out as T;
 }
 
 /** `--lan-cert <cert.pem> <key.pem>` takes two files: written here as `--lan-cert=<cert> --lan-key=<key>`. */
@@ -629,41 +592,42 @@ function withLanCertPair(argv: string[]): string[] {
 }
 
 /** Reads the command line and every file it names. Throws with a message for the person at the terminal. */
-export function loadConfig(argv: string[]): LocalConfig {
+export function loadConfig(argv: string[], drivers: Registry = DRIVERS): LocalConfig {
   const { values } = parseArgs({
-    args: withLanCertPair(withExampleRobot(argv)),
+    args: withLanCertPair(withExampleRobot(argv, drivers)),
     strict: true,
     allowPositionals: false,
-    options: {
-      help: { type: "boolean" },
-      config: { type: "string" },
-      twin: { type: "string" },
-      world: { type: "string" },
-      seed: { type: "string" },
-      ev3: { type: "string" },
-      port: { type: "string" },
-      ev3dev: { type: "string" },
-      ssh: { type: "string" },
-      "ssh-key": { type: "string" },
-      "install-bridge": { type: "boolean" },
-      "log-file": { type: "string" },
-      pages: { type: "string" },
-      "page-port": { type: "string" },
-      lan: { type: "boolean" },
-      "lan-interface": { type: "string" },
-      "lan-cert": { type: "string" },
-      "lan-key": { type: "string" },
-      "lan-host": { type: "string" },
-      "page-origin": { type: "string" },
-      "page-ext": { type: "string" },
-      view: { type: "boolean" },
-      "view-port": { type: "string" },
-      name: { type: "string" },
-      chat: { type: "boolean" },
-      "chat-model": { type: "string" },
-      "chat-usd": { type: "string" },
-    },
+    options: withDriverFlags(
+      {
+        help: { type: "boolean" },
+        config: { type: "string" },
+        robot: { type: "string" },
+        twin: { type: "string" },
+        world: { type: "string" },
+        seed: { type: "string" },
+        port: { type: "string" },
+        "log-file": { type: "string" },
+        pages: { type: "string" },
+        "page-port": { type: "string" },
+        lan: { type: "boolean" },
+        "lan-interface": { type: "string" },
+        "lan-cert": { type: "string" },
+        "lan-key": { type: "string" },
+        "lan-host": { type: "string" },
+        "page-origin": { type: "string" },
+        "page-ext": { type: "string" },
+        view: { type: "boolean" },
+        "view-port": { type: "string" },
+        name: { type: "string" },
+        chat: { type: "boolean" },
+        "chat-model": { type: "string" },
+        "chat-usd": { type: "string" },
+      },
+      drivers,
+    ),
   });
+  // the drivers' own flags are not in the type of the server's
+  const flags = values as Record<string, unknown>;
   if (values.help) throw new HelpAsked();
   // --log-file says where the log goes, not which robots run: it stands beside --config and beside no robot flag
   const given = Object.keys(values).filter((k) => k !== "log-file");
@@ -677,7 +641,7 @@ export function loadConfig(argv: string[]): LocalConfig {
           .map((k) => `--${k}`)
           .join(", ")}`,
       );
-    config = fromFile(fromRepo(values.config));
+    config = fromFile(fromRepo(values.config), drivers);
   } else {
     const robots: RobotSource[] = [];
     const needs = (flag: string, owner: string, on: boolean) => {
@@ -685,7 +649,22 @@ export function loadConfig(argv: string[]): LocalConfig {
     };
     if (values.world !== undefined) needs("world", "twin", values.twin !== undefined);
     if (values.seed !== undefined) needs("seed", "twin", values.twin !== undefined);
-    if (values.port !== undefined) needs("port", "ev3", values.ev3 !== undefined);
+    // --robot is read first: its file says which driver's flags may stand beside it
+    const general = values.robot === undefined ? null : robotFile(drivers, "--robot", fromRepo(values.robot));
+    const generalDriver = general && driverFor(drivers, general);
+    if (generalDriver && flags[generalDriver.id] !== undefined)
+      throw new Error(
+        `--robot ${values.robot} is a robot of the driver ${generalDriver.id}, and so is --${generalDriver.id}: their flags would hold for both; name one here, or both in a --config file`,
+      );
+    const used = drivers.filter((d) => flags[d.id] !== undefined || d === generalDriver);
+    if (values.port !== undefined) {
+      const lending = drivers.filter((d) => d.page);
+      needs(
+        "port",
+        lending.map((d) => d.id).join(" or --"),
+        lending.some((d) => used.includes(d)),
+      );
+    }
     if (values["page-port"] !== undefined) needs("page-port", "pages", values.pages !== undefined);
     if (values.lan !== undefined) needs("lan", "pages", values.pages !== undefined);
     if (values["page-origin"] !== undefined) needs("page-origin", "pages", values.pages !== undefined);
@@ -700,57 +679,29 @@ export function loadConfig(argv: string[]): LocalConfig {
       throw new Error("--lan-cert needs two files: --lan-cert <cert.pem> <key.pem>");
     if (values["lan-host"] !== undefined && values["lan-cert"] === undefined)
       throw new Error("--lan-host names the host of a certificate of your own: it needs --lan-cert");
-    for (const flag of ["ssh", "ssh-key", "install-bridge"] as const)
-      if (values[flag] !== undefined) needs(flag, "ev3dev", values.ev3dev !== undefined);
+    for (const d of drivers)
+      for (const flag of Object.keys(d.flags)) if (flags[flag] !== undefined) needs(flag, d.id, used.includes(d));
     // --view (with its chat flags, and --name) alone shows the twin a bare start runs
     if (
       given.length === 0 ||
       given.every((k) => ["view", "view-port", "chat", "chat-model", "chat-usd", "name"].includes(k))
     ) {
-      const example = robotFile("example robot", EXAMPLE.robot);
-      robots.push({
-        source: "twin",
-        id: twinId(example.file.profile.id),
-        robot: example.file,
-        ...twinWorld(example, "example world", EXAMPLE.world),
-        seed: 1,
-        name: example.name,
-      });
+      robots.push(twinSource(robotFile(drivers, "example robot", EXAMPLE.robot), "example world", EXAMPLE.world, 1));
     }
-    if (values.ev3 !== undefined) {
-      const { file, name } = robotFile("--ev3", fromRepo(values.ev3));
-      robots.push({ source: "ev3", id: file.profile.id, robot: file, name });
+    for (const d of used) {
+      const read = d === generalDriver ? general! : robotFile(drivers, `--${d.id}`, fromRepo(String(flags[d.id])));
+      const c = { at: (name: string) => `--${name}`, path: (value: unknown) => fromRepo(String(value)) };
+      robots.push(hardwareSource(d, read, (o) => d.fromFlags(flags, o), c));
     }
-    if (values.ev3dev !== undefined) {
-      if (values.ssh === undefined) throw new Error("--ev3dev needs --ssh <user@host>");
-      const robotPath = fromRepo(values.ev3dev);
-      const { file, raw, name } = robotFile("--ev3dev", robotPath);
-      robots.push({
-        source: "ev3dev",
-        id: file.profile.id,
-        robot: file,
-        hardware: ev3devHardware(`--ev3dev ${robotPath}`, file, raw),
-        ssh: {
-          ...parseSshTarget("--ssh", values.ssh),
-          ...(values["ssh-key"] !== undefined
-            ? { identityFile: keyFile("--ssh-key", fromRepo(values["ssh-key"])) }
-            : {}),
-        },
-        installBridge: values["install-bridge"] === true,
-        name,
-      });
-    }
-    if (values.twin !== undefined) {
-      const read = robotFile("--twin", fromRepo(values.twin));
-      robots.push({
-        source: "twin",
-        id: twinId(read.file.profile.id),
-        robot: read.file,
-        ...twinWorld(read, "--world", values.world === undefined ? EXAMPLE.world : fromRepo(values.world)),
-        seed: values.seed === undefined ? 1 : int("--seed", values.seed, 0, 0xffffffff),
-        name: read.name,
-      });
-    }
+    if (values.twin !== undefined)
+      robots.push(
+        twinSource(
+          robotFile(drivers, "--twin", fromRepo(values.twin)),
+          "--world",
+          values.world === undefined ? EXAMPLE.world : fromRepo(values.world),
+          values.seed === undefined ? 1 : int("--seed", values.seed, 0, 0xffffffff),
+        ),
+      );
     if (values.pages !== undefined) {
       const path = fromRepo(values.pages);
       const json = readJson("--pages", path);
@@ -814,14 +765,22 @@ export function loadConfig(argv: string[]): LocalConfig {
     throw new Error(
       '--view shows the simulated twins, and there is none: add --twin (a config file: a robot of source "twin")',
     );
+  if (config.view)
+    for (const r of config.robots) {
+      const family = r.source === "twin" ? familyOf(drivers, r.robot, r.id) : null;
+      if (family && !family.twin?.view)
+        throw new Error(
+          `--view cannot draw ${r.id}: the 3D page has no body for a robot of driver "${family.id}"; remove --view (its tools work without it)`,
+        );
+    }
   const ids = config.robots.map((r) => r.id);
   for (const id of ids)
     if (!ROBOT_ID.test(id))
       throw new Error(`robot id ${JSON.stringify(id)}: lowercase letters, digits, _ and -, at most 48 characters`);
   const twice = ids.filter((id, i) => ids.indexOf(id) !== i);
   if (twice.length) throw new Error(`each robot needs its own id, got ${twice[0]} twice: set "id" in a --config file`);
-  if (config.robots.filter((r) => r.source === "ev3").length > 1)
-    throw new Error("one stock-firmware EV3 per process: the page lends one brick");
+  for (const d of drivers)
+    if (d.single !== undefined && config.robots.filter((r) => r.source === d.id).length > 1) throw new Error(d.single);
   if (values["log-file"] !== undefined) config.logFile = fromRepo(values["log-file"]);
   return config;
 }
