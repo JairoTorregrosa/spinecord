@@ -53,7 +53,7 @@ Each finding names its owner. **physics** is `packages/sim-ev3` and `packages/si
 6. **Short commands start about 25 % slower than on a real motor.**
    - Twin, 250 ms after the start: `run_degrees 90 @20` reaches 36°, `run_pair @25` reaches 45°.
    - Real (ev3dev), same window: 47° and 59–60°, which is about 90 % of the full-speed distance.
-   - Cause: the twin applies the open-loop 76 ms lag (Things DAQ, duty cycle, bare shaft) to *regulated* speed commands (`brick.ts:51`, `motorStep`). A speed regulator drives full power until the setpoint, so it rises faster.
+   - Cause: the twin applies the open-loop 76 ms lag (Things DAQ, duty cycle, bare shaft) to *regulated* speed commands (`motorStep`). A speed regulator drives full power until the setpoint, so it rises faster.
    - Class: wrong structure. Owner: physics.
    - Fix: keep 76 ms for `power`. For speed commands, use a shorter effective constant (15–25 ms fits both rows, depending on whether 20 % means 201 or 210 deg/s) and confirm it on stock firmware.
 7. **The provider reports a medium motor's speed about 35 % low, on the twin and on a real robot alike.**
