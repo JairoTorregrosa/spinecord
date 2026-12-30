@@ -199,6 +199,55 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
     });
   });
 
+  for (const transport of ["tcp", "serial"] as const)
+    test(`a client on ${transport} that takes no more lines is dropped, and the next hello works`, () => {
+      const greet = (id: number): Step[] => [
+        { send: { op: "hello", id, config: "$config", mac: transport === "tcp" ? "$mac" : null } },
+        { advance_ms: 800 },
+        { expect: { id, ok: true } },
+      ];
+      const tcp = transport === "tcp";
+      return run({
+        name: "unread",
+        transport,
+        config: car,
+        steps: [
+          ...(tcp ? [{ expect: { ev: "hi" } }] : []),
+          ...greet(1),
+          { send: { op: "command", id: 2, ...runPair(2000, 40) } },
+          { advance_ms: 400 },
+          { send: { op: "stop", id: 3 } },
+          { world: { unread: true } },
+          { advance_ms: 700 },
+          { world: { unread: false } },
+          ...(tcp ? [{ expect: { ev: "closed" } }, { world: { client: "b" } }, { expect: { ev: "hi" } }] : []),
+          ...greet(4),
+          { send: { op: "command", id: 5, ...runPair(2000, 40) } },
+          { advance_ms: 400 },
+          // nothing is pending but the motion: it ends by the hb that finds nobody
+          { world: { unread: true } },
+          { send: { op: "hb" } },
+          { world: { unread: false } },
+          ...(tcp ? [{ expect: { ev: "closed" } }, { world: { client: "c" } }, { expect: { ev: "hi" } }] : []),
+          { advance_ms: 100 },
+          ...greet(6),
+          // 400 ms of driving and a brake, not more, and the counts of the new hello stand still
+          { send: { op: "read_many", id: 7, reads: [{ device: "pair" }, { device: "front" }] } },
+          {
+            expect: {
+              id: 7,
+              result: {
+                results: [
+                  { result: { readings: [{ value: 0 }, { value: 0 }] } },
+                  { result: { readings: [{ value: { near: 81, tol: 4 } }] } },
+                ],
+              },
+            },
+          },
+        ],
+      });
+    });
+
   test("an echo pin that never rises is an error, not an open space", async () => {
     await run({
       name: "dead echo",

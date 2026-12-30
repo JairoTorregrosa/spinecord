@@ -6,7 +6,7 @@ import type { Peer } from "./run.ts";
 
 const HOST = join(import.meta.dir, "..", "host");
 
-/** The local C++17 compiler: $CXX when it is set, else the first of clang++, g++ and c++ that runs. Null without one. */
+/** The local C++17 compiler: $CXX when it is set, else the first of clang++, g++ and c++ that runs (on Windows, that targets MinGW). Null without one. */
 export function findCompiler(): string | null {
   const named = process.env.CXX;
   const works = (cxx: string) => spawnSync(cxx, ["--version"], { stdio: "ignore" }).status === 0;
@@ -14,7 +14,10 @@ export function findCompiler(): string | null {
     if (!works(named)) throw new Error(`CXX=${named} does not run`);
     return named;
   }
-  return ["clang++", "g++", "c++"].find(works) ?? null;
+  if (process.platform !== "win32") return ["clang++", "g++", "c++"].find(works) ?? null;
+  // MinGW's: a clang++ made for Visual C++ takes other flags and warns about standard functions
+  const target = (cxx: string) => spawnSync(cxx, ["-dumpmachine"], { encoding: "utf8" }).stdout ?? "";
+  return ["g++", "clang++", "c++"].find((cxx) => works(cxx) && !target(cxx).includes("msvc")) ?? null;
 }
 
 /** Compiles host/main.cpp into `dir` and returns the program's path. */

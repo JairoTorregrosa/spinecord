@@ -75,13 +75,18 @@ class Host final : public Hal {
 
   bool send(int conn, const char* s, size_t n) override {
     if (names_[conn] == hanging_up_) return true;  // nobody is left to read it
+    if (unread_ && names_[conn] == current) return false;
+    say(conn, s, n);
+    return true;
+  }
+  void say(int conn, const char* s, size_t n) {
     if (tagged_) printf("{\"client\":\"%s\",%.*s\n", names_[conn].c_str(), static_cast<int>(n - 1), s + 1);
     else printf("%.*s\n", static_cast<int>(n), s);
-    return true;
   }
   void close(int conn) override {
     constexpr const char* closed = "{\"ev\":\"closed\"}";
-    send(conn, closed, strlen(closed));
+    if (conn == kSerial || names_[conn].empty()) die("closed a connection that was not open");
+    if (names_[conn] != hanging_up_) say(conn, closed, strlen(closed));
     names_[conn].clear();
   }
 
@@ -233,6 +238,8 @@ class Host final : public Hal {
       body_.right_wheel = n;
     } else if (j.equals(key, "bounce") && j.isBool(v)) {
       bounce_ = j.is(v, Type::True);
+    } else if (j.equals(key, "unread") && j.isBool(v)) {
+      unread_ = j.is(v, Type::True);  // the client that speaks takes no more lines
     } else if (j.equals(key, "echo_dead") && j.isBool(v)) {
       echo_dead_ = j.is(v, Type::True);
     } else {
@@ -243,7 +250,7 @@ class Host final : public Hal {
   uint64_t now_ = 1000000, looks_ = 0;
   int nonces_ = 0;
   std::string names_[kMaxConns], hanging_up_ = "-";
-  bool tagged_ = false, attached_ = false, provisioned_ = false, pressed_ = false, echo_dead_ = false, bounce_ = false;
+  bool tagged_ = false, attached_ = false, provisioned_ = false, pressed_ = false, echo_dead_ = false, bounce_ = false, unread_ = false;
   uint64_t stored_at_ = 0;
   Config c_{};
   float in1_[kMaxMotors] = {}, in2_[kMaxMotors] = {};

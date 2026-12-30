@@ -11,6 +11,7 @@ namespace {
 using namespace sc;
 
 constexpr uint16_t kPort = 8770;
+constexpr uint32_t kRejoinMs = 15000;  // the library gives up after some refusals, a router that restarts among them
 constexpr uint32_t kUnreadMs = 300;  // a client that does not take a line for this long is closed
 
 struct Client {
@@ -26,6 +27,7 @@ std::atomic<uint32_t> address{0};
 Provision current{}, next{};
 int listener = -1;
 bool named = false;
+uint32_t asked_ms = 0;  // when the network was last asked for, or last there
 
 void leave() {
   if (listener >= 0) ::close(listener);
@@ -45,6 +47,7 @@ void join() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(current.ssid, current.password[0] ? current.password : nullptr);
   state = Wifi::Joining;
+  asked_ms = millis();
 
   listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   sockaddr_in at{};
@@ -63,6 +66,8 @@ void watchWifi() {
   const bool on = WiFi.status() == WL_CONNECTED;
   if (on) address = static_cast<uint32_t>(WiFi.localIP());
   state = on ? Wifi::On : Wifi::Joining;
+  if (on) asked_ms = millis();
+  if (millis() - asked_ms > kRejoinMs) asked_ms = millis(), WiFi.reconnect();
   if (on && !named && MDNS.begin(current.name)) named = MDNS.addService("spinecord", "tcp", kPort);
 }
 

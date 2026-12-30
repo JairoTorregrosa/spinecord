@@ -1,6 +1,7 @@
 // The board: pins, interrupts and the control task.
 #include "board.h"
 
+#include <esp_log.h>
 #include <esp_random.h>
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
@@ -278,6 +279,7 @@ void die(const char* why) {
 
 void begin() {
   for (const uint8_t pin : kFreePins) pinMode(pin, INPUT_PULLDOWN);
+  esp_log_level_set("*", ESP_LOG_NONE);  // a log line would land inside an answer: both leave by the same port
   set_arduino_panic_handler(motorsOff, nullptr);
   const esp_task_wdt_config_t watchdog = {.timeout_ms = kHangMs, .idle_core_mask = 0, .trigger_panic = true};
   if (esp_task_wdt_reconfigure(&watchdog) != ESP_OK) die("no task watchdog");
