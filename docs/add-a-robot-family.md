@@ -29,7 +29,7 @@ import { PROVIDER_CHECKS, runCheck } from "../../protocol/conformance";
 for (const c of PROVIDER_CHECKS) test(c.name, () => runCheck(c, rig));
 ```
 
-`rig` builds a fresh `ProviderRig`: the provider, its clock, and what the test can do to the device (hold the wheels, close the link). The car's is `packages/sim-esp32/test/conformance.test.ts`, on its emulated board.
+`rig` builds a fresh `ProviderRig`: the provider, its clock, and what the test can do to the device (hold the wheels, close the link). The car's is `packages/sim-esp32/test/conformance.test.ts`, on its emulated board. A test's room comes from `packages/sim-world/testkit.ts`.
 
 ## 3. The adapter
 
@@ -57,7 +57,7 @@ A device that measures turns by itself also has to feel the person who carries t
 
 1. **Name it.** Add the name to `BODY_NAMES` in `apps/twin-view/src/messages.ts`, and set `body` in the family's `twin`.
 2. **Say what it does.** Return a `view` (`TwinView` in `driver.ts`) with the `TwinBody`: `meta()` is what the robot has, `peek()` what each device does and reads now, by device id. Neither may change what the robot reads: spend none of the world's noise. Give `panel` only to a robot with a screen and buttons, and `tones` only to one that beeps; the page hides what is not there.
-3. **Draw it.** Write a `RobotBody` in `apps/twin-view/src` and add it to `BODIES` in `bodies.ts`: the words the page uses for it, in Spanish, and `build(meta)`, which returns a three.js group and how it moves. `makeKit` (`parts.ts`) makes the shapes, and `mergeKit` joins what does not move.
+3. **Draw it.** Write a `RobotBody` in `apps/twin-view/src` and add it to `BODIES` in `bodies.ts`: the words the page uses for it, in Spanish, and `build(meta)`, which returns a three.js group and how it moves. `makeKit` (`parts.ts`) makes the shapes, and `mergeKit` joins what does not move. Set the performance mark `twin:meshes` when all of it is in place: `bench/page.ts` waits for it.
 
 The physics knows the robot by `meta.drivetrain` and `meta.world.body`, so draw those at their size: the wheels, the footprint, and the distance sensor where `poseOfBody` says its rays start. `car.test.ts` checks the three on cars of several sizes. An existing body can serve another family: the name is all that joins them.
 

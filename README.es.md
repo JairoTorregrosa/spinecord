@@ -45,7 +45,7 @@ Díselo con tus palabras:
 - "¿Qué ves al frente?"
 - "Para."
 
-En la página 3D puedes levantar el robot, ponerle cajas en el camino, pulsar los botones de su ladrillo y cambiar la cámara.
+En la página 3D puedes levantar el robot, ponerle cajas en el camino, cambiar la cámara y, en un EV3, pulsar los botones de su ladrillo.
 
 ## Hazlo tuyo
 
@@ -74,7 +74,7 @@ Dile a tu agente de código: "spinecord no funciona. Corre su doctor y arréglal
 
 ## Más
 
-Un archivo describe cada robot, y `--robot <archivo>` arranca el robot de ese archivo con el driver que el archivo nombra ([cómo](docs/manual.md#choose-the-robots)).
+Un archivo describe cada robot, y `--robot <archivo>` arranca el robot de ese archivo con el driver que el archivo nombra ([cómo](docs/manual.md#choose-the-robots)). El LEGO EV3 es un tipo de robot; un carro con un ESP32 es otro ([cómo](docs/manual.md#a-robot-on-an-esp32)), y [Add a robot family](docs/add-a-robot-family.md) muestra cómo enseñarle uno más.
 
 Todo lo demás está escrito para agentes de código y desarrolladores: el [manual](docs/manual.md), [`AGENTS.md`](AGENTS.md), [`CONTRACT.md`](CONTRACT.md) y [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
