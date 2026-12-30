@@ -73,6 +73,7 @@ export class MockProvider implements Provider {
   latency: number; // transport round trip, ms; a test may change it between calls (a link that got slower)
   scrub = 1; // the share of what the wheels turn that turns the body, under rotate and in the gyro
   loseHeadingAfterMs: number | undefined; // the gyro stops answering this long into the next rotate
+  private rotating: AbortController | undefined;
   private readonly opMs: number;
   private readonly resolution: number;
   private readonly gyro: MockOptions["gyro"];
@@ -343,6 +344,11 @@ export class MockProvider implements Provider {
     // a count going down shows just under the edge above it
     return n === 0 ? 0 : (n > 0 ? edge : edge + this.resolution * (1 - 1e-6)) - from;
   }
+  /** The gyro stops answering: a rotate that runs ends there, braked, and the next one is refused. */
+  silenceHeading(): void {
+    this.readErrors.set(`${this.id}.gyro.angle_deg`, "the gyro does not answer");
+    this.rotating?.abort();
+  }
   /** The link closes: what runs fails, and every later call answers robot_offline. */
   closeLink(): void {
     this.offline = true;
@@ -530,23 +536,37 @@ export class MockProvider implements Provider {
       const l0 = this.left,
         r0 = this.right;
       const w = Number(args.angle_deg) / this.headingPerWheel(); // each wheel's degrees, right forward
-      const lost = this.loseHeadingAfterMs;
+      const silent = () => this.readErrors.has(`${this.id}.gyro.angle_deg`);
+      if (silent()) throw refuse("device_offline", `${this.id}.gyro does not answer; nothing moved`);
+      const sensor = new AbortController();
+      linkAbort(signal, sensor);
+      this.rotating = sensor;
+      if (this.loseHeadingAfterMs !== undefined)
+        void this.clock.sleep(this.loseHeadingAfterMs, sensor.signal).then(() => {
+          if (!sensor.signal.aborted) this.silenceHeading();
+        });
+      signal = sensor.signal;
       const reason = await motion(
         (Math.abs(w) / (speed * this.rate)) * 1000,
         (f) => {
           this.left = l0 - w * f * this.slip;
           this.right = r0 + w * f * this.slip;
         },
-        Math.min(this.rotateMs, lost ?? Infinity),
+        this.rotateMs,
       );
-      if (lost !== undefined && reason === "timeout") {
-        this.readErrors.set(`${this.id}.gyro.angle_deg`, "the gyro does not answer");
-        throw refuse("device_offline", `${this.id}.gyro stopped answering during the turn; the pair was braked`);
-      }
-      return finish(reason, {
-        angle_deg: ((this.right - r0 - (this.left - l0)) / 2) * this.headingPerWheel(),
+      this.rotating = undefined;
+      const wheels = {
         left_deg: this.shown(this.left) - this.shown(l0),
         right_deg: this.shown(this.right) - this.shown(r0),
+      };
+      if (silent()) {
+        const e = refuse("device_offline", `${this.id}.gyro stopped answering during the turn; the pair was braked`);
+        throw new RuntimeError(e.code, e.message, e.retryable, wheels);
+      }
+      sensor.abort(); // the timer of loseHeadingAfterMs goes with the operation
+      return finish(reason, {
+        angle_deg: ((this.right - r0 - (this.left - l0)) / 2) * this.headingPerWheel(),
+        ...wheels,
       });
     }
     if (local === "gyro" && command === "reset") {

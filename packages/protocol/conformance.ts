@@ -25,6 +25,8 @@ export interface ProviderRig {
     block?(on: boolean): void;
     /** The link to the device closes and stays closed. */
     closeLink?(): void | Promise<void>;
+    /** The heading sensor the pair turns by stops answering. A provider that lists rotate needs it. */
+    silenceHeading?(): void | Promise<void>;
   };
   close?(): void | Promise<void>;
 }
@@ -108,6 +110,10 @@ export function manifestProblems(provider: string, specs: DeviceSpec[], max_spee
       if (!d.commands.some((x) => x.name === c)) out.push(`${at}: a ${d.kind} has a command ${c}`);
     for (const c of d.channels) channelProblems(`${at}.${c.name}`, c, out);
     for (const c of d.commands) commandProblems(`${at} ${c.name}`, d, c, max_speed_pct, out);
+    if (degSpec(d) > 1)
+      for (const c of d.commands)
+        if (c.moves && c.bound.kind === "degrees")
+          out.push(`${at} ${c.name}: with a resolution of ${degSpec(d)} degrees the bound must be of kind ms`);
   }
   return out;
 }
@@ -305,8 +311,69 @@ export const PROVIDER_CHECKS: ProviderCheck[] = [
             fail(`${nameOf(m)}: measured.${k} is ${show(v)}, and the encoder went ${seen}`);
         }
         if (m.cmd.name !== "rotate") continue;
+        for (const k of ["left_deg", "right_deg"])
+          if (!finite(r.measured[k])) fail(`rotate: measured.${k} is ${show(r.measured[k])}`);
         const turned = ((await gyroAngle(rig.provider)) ?? NaN) - (heading ?? NaN);
         if (!(Math.abs(turned - ask) <= 5)) fail(`rotate ${ask} turned the heading by ${turned}`);
+      }
+    }),
+  },
+  {
+    name: "each wheel of a pair goes to its own target",
+    async run(rig) {
+      const m = motionsOf(await rig.provider.devices()).find((x) => x.cmd.name === "run_pair");
+      if (!m) return;
+      const amount = Math.max(60, 3 * m.step);
+      for (const [left_deg, right_deg] of [
+        [amount, -amount],
+        [0, amount],
+      ] as const) {
+        const before = await positions(rig.provider);
+        const args = { left_deg, right_deg, speed_pct: rig.max_speed_pct };
+        const r = await rig.provider.command(m.device.id, m.cmd.name, args, never());
+        if (r.reason !== "completed") fail(`run_pair ${show(args)} ended ${r.reason}: ${show(r)}`);
+        await atRest(rig, "after run_pair braked");
+        const after = await positions(rig.provider);
+        for (const k of ["left_deg", "right_deg"] as const) {
+          const seen = after[`${m.device.id}.${k}`]! - before[`${m.device.id}.${k}`]!;
+          for (const [what, v] of [
+            ["measured", r.measured[k]],
+            ["the encoder went", seen],
+          ] as const)
+            if (!(finite(v) && Math.abs(v - args[k]) <= 25 + m.step))
+              fail(`run_pair ${show(args)}: ${what} ${show(v)} for ${k}`);
+        }
+      }
+    },
+  },
+  {
+    name: "the encoders are read while an operation runs, in steps no coarser than they declare",
+    run: eachMotion(async (rig, m) => {
+      if (m.cmd.name === "rotate") return; // the same encoders as run_pair's
+      const names = m.device.channels.filter((c) => POSITIONS.includes(c.name)).map((c) => c.name);
+      const seen: Record<string, Set<number>> = Object.fromEntries(names.map((n) => [n, new Set<number>()]));
+      for (const amount of [far(m), -far(m)]) {
+        let running = true;
+        let n = 0;
+        const args = m.args(amount, rig.max_speed_pct);
+        const run = rig.provider.command(m.device.id, m.cmd.name, args, never()).finally(() => void (running = false));
+        run.catch(() => {}); // surfaced below
+        const during = new Set<string>();
+        while (running) {
+          const got = await rig.provider.read(m.device.id, names);
+          for (const r of got) if (finite(r.value)) seen[r.channel]!.add(r.value);
+          if (running) during.add(show(got.map((r) => r.value)));
+          await rig.sleep(5 + (n++ % 7) * 0.37); // readings at even intervals of an even speed have a step of their own
+        }
+        await run;
+        if (during.size < 3)
+          fail(`${nameOf(m)} ran ${m.bound_ms} ms and its encoders read ${during.size} different values meanwhile`);
+      }
+      for (const c of m.device.channels.filter((x) => names.includes(x.name))) {
+        const step = commonStep([...seen[c.name]!]);
+        const says = Math.max(1, c.resolution ?? 1);
+        if (seen[c.name]!.size >= 6 && step > 1.05 * says)
+          fail(`${m.device.id}.${c.name} reads in steps of ${step}, and declares ${c.resolution ?? "no resolution"}`);
       }
     }),
   },
@@ -373,6 +440,21 @@ export const PROVIDER_CHECKS: ProviderCheck[] = [
       if (none.reason !== "preempted") fail(`${nameOf(m)} with an aborted signal ended ${none.reason}`);
       await rig.sleep(100);
       await still(rig.provider, before, `${nameOf(m)} with an aborted signal`);
+      // aborted while it is on its way, or has only started
+      for (const after of [0, 10, 30]) {
+        const early = new AbortController();
+        const args = m.args(far(m), rig.max_speed_pct);
+        const sent = rig.provider.command(m.device.id, m.cmd.name, args, early.signal);
+        if (after) await rig.sleep(after);
+        const at = rig.now();
+        early.abort();
+        const { reason } = await sent;
+        if (reason !== "preempted") fail(`${nameOf(m)}, aborted ${after} ms after it was sent, ended ${reason}`);
+        const late = rig.now() - at;
+        if (late > 2 * rig.slack_ms)
+          fail(`${nameOf(m)}, aborted ${after} ms after it was sent, went on for ${late} ms`);
+        await atRest(rig, `after ${nameOf(m)} was aborted at ${after} ms`);
+      }
     }),
   },
   {
@@ -432,6 +514,65 @@ export const PROVIDER_CHECKS: ProviderCheck[] = [
       const zero = (await positions(rig.provider))[`${m.device.id}.position_deg`]!;
       if (!(Math.abs(zero) <= m.step)) fail(`position_deg reads ${zero} after reset_position`);
     }),
+  },
+  {
+    name: "a heading read made before a command shows the heading before it",
+    async run(rig) {
+      const { provider } = rig;
+      const specs = await provider.devices();
+      const gyro = specs.find((d) => d.kind === "gyro");
+      const m = motionsOf(specs).find((x) => x.device.kind === "motor_pair");
+      if (!gyro || !m) return;
+      const ahead = async (what: string, send: () => Promise<unknown>) => {
+        const before = await gyroAngle(provider);
+        if (before === undefined) return;
+        const read = provider.read(gyro.id, ["angle_deg"]);
+        const run = send();
+        const seen = (await read)[0]?.value;
+        await run;
+        if (!(finite(seen) && Math.abs(seen - before) <= 2))
+          fail(`${gyro.id}.angle_deg read ${show(seen)} ahead of ${what}, from ${before}`);
+      };
+      const spin = Math.max(60, 3 * m.step);
+      for (const dir of [1, 1]) {
+        const args = { left_deg: -dir * spin, right_deg: dir * spin, speed_pct: rig.max_speed_pct };
+        await ahead("a turn", () => provider.command(m.device.id, "run_pair", args, never()));
+        await atRest(rig, "after the turn");
+      }
+      if (gyro.commands.some((c) => c.name === "reset"))
+        await ahead("reset{}", () => provider.command(gyro.id, "reset", {}, never()));
+    },
+  },
+  {
+    name: "a heading sensor that falls silent ends rotate: braked, device_offline, with what was done",
+    async run(rig) {
+      const { provider } = rig;
+      const m = motionsOf(await provider.devices()).find((x) => x.cmd.name === "rotate");
+      if (!m) return;
+      if (!rig.plant.silenceHeading) return fail("the pair lists rotate, and the rig has no plant.silenceHeading");
+      const { run } = await underWay(rig, m);
+      const t0 = rig.now();
+      await rig.plant.silenceHeading();
+      await rejects(run, ["device_offline"], "rotate without its heading sensor");
+      const took = rig.now() - t0;
+      if (took > provider.stop_worst_ms + rig.slack_ms)
+        fail(`rotate went on for ${took} ms without its heading sensor`);
+      const done = await run.then(
+        () => undefined,
+        (e: RuntimeError) => e.measured,
+      );
+      for (const k of ["left_deg", "right_deg"])
+        if (!finite(done?.[k]) || done[k] === 0) fail(`the error of rotate says measured ${show(done)}, without ${k}`);
+      await atRest(rig, "after rotate lost its heading sensor");
+      const args = m.args(30, rig.max_speed_pct);
+      const before = await positions(provider);
+      await rejects(
+        provider.command(m.device.id, "rotate", args, never()),
+        ["device_offline"],
+        "a rotate with no heading sensor",
+      );
+      await still(provider, before, "a rotate with no heading sensor");
+    },
   },
   {
     name: "reads change nothing: no mode, no manifest, no motion, and a missing value says why",
@@ -528,6 +669,18 @@ export const PROVIDER_CHECKS: ProviderCheck[] = [
     }),
   },
   {
+    name: "speed_pct sets the speed: a quarter of it goes less far in the same time",
+    run: eachMotion(async (rig, m) => {
+      const go = async (speed: number) => {
+        const r = await rig.provider.command(m.device.id, m.cmd.name, m.args(far(m), speed), never());
+        await atRest(rig, `after ${nameOf(m)} at ${speed} %`);
+        return Math.abs(measured(m, r)[0]!);
+      };
+      const [fast, slow] = [await go(rig.max_speed_pct), await go(rig.max_speed_pct / 4)];
+      if (!(slow < 0.75 * fast)) fail(`${nameOf(m)} went ${fast} at the limit and ${slow} at a quarter of it`);
+    }),
+  },
+  {
     name: "a closed link: what runs fails and every call answers robot_offline, never a value",
     needs: ["closeLink"],
     async run(rig) {
@@ -552,6 +705,19 @@ export const PROVIDER_CHECKS: ProviderCheck[] = [
   },
 ];
 
+/** The step every one of these readings is a multiple of, from the first: their greatest common divisor. */
+function commonStep(values: number[]): number {
+  const eps = 0.05; // a step that is no whole number (360 / 27 slots) is read rounded
+  return values
+    .map((v) => Math.abs(v - values[0]!))
+    .reduce((a, b) => {
+      while (b > eps) {
+        const rest = a % b;
+        [a, b] = [b, b - rest < eps ? 0 : rest];
+      }
+      return a;
+    }, 0);
+}
 /** The angle of the provider's gyro, where it has one that reads. */
 async function gyroAngle(p: Provider): Promise<number | undefined> {
   const gyro = (await p.devices()).find((d) => d.kind === "gyro");
