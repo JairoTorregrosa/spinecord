@@ -602,8 +602,20 @@ function withLanCertPair(argv: string[]): string[] {
   return [...argv.slice(0, i), `--lan-cert=${cert}`, `--lan-key=${key}`, ...argv.slice(i + 3)];
 }
 
+/** parseArgs keeps the last of a flag that is given twice: here that ends the start. The message shows no value. */
+function givenOnce(args: string[], options: Options): void {
+  const { tokens } = parseArgs({ args, options, strict: false, tokens: true });
+  const flags = tokens.flatMap((t) => (t.kind === "option" ? [t.name] : []));
+  const twice = flags.find((f, i) => options[f]?.type === "string" && flags.indexOf(f) !== i);
+  if (twice !== undefined && !flags.includes("help"))
+    throw new Error(
+      `--${twice} is given twice and takes one value. Several robots go in a config file: --config <file.json> (--help shows its shape)`,
+    );
+}
+
 /** parseArgs, except that its message for a word that belongs to no flag quotes it, and the word may be a secret. */
 const readFlags: typeof parseArgs = (o) => {
+  givenOnce([...(o?.args ?? [])], o?.options ?? {});
   try {
     return parseArgs(o);
   } catch (e) {
