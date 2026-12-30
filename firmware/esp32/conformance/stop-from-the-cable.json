@@ -190,6 +190,93 @@
           "motors_stopped": true
         }
       }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 6,
+        "config": "$config"
+      }
+    },
+    {
+      "advance_ms": 800
+    },
+    {
+      "expect": {
+        "id": 6,
+        "ok": true
+      }
+    },
+    {
+      "send": {
+        "op": "command",
+        "id": 7,
+        "device": "pair",
+        "command": "run_pair",
+        "args": {
+          "left_deg": 2000,
+          "right_deg": 2000,
+          "speed_pct": 60
+        }
+      }
+    },
+    {
+      "advance_ms": 600
+    },
+    {
+      "send": {
+        "op": "stop",
+        "id": 8
+      }
+    },
+    {
+      "world": {
+        "client": "b"
+      }
+    },
+    {
+      "expect": {
+        "ev": "hi",
+        "client": "b"
+      }
+    },
+    {
+      "send": {
+        "op": "hello",
+        "id": 9,
+        "mac": "$mac",
+        "config": "$config"
+      }
+    },
+    {
+      "expect": {
+        "id": 7,
+        "ok": true,
+        "client": "serial",
+        "result": {
+          "reason": "preempted"
+        }
+      }
+    },
+    {
+      "advance_ms": 900
+    },
+    {
+      "expect": {
+        "id": 8,
+        "ok": true,
+        "client": "serial",
+        "result": {
+          "motors_stopped": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "id": 9,
+        "ok": true,
+        "client": "b"
+      }
     }
   ]
 }

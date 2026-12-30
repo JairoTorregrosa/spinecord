@@ -219,15 +219,25 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         [{ world: { dead_duty_pct: 35 } }],
         { device: "left", command: "run_degrees", args: { degrees: 360, speed_pct } },
         2500,
-        [{ id: 2, result: { reason: "completed", measured: { degrees: { near: 360, tol: 18 } } } }],
+        [
+          {
+            id: 2,
+            // near its speed: the power that broke it loose does not stay
+            result: {
+              reason: "completed",
+              ms: { min: Math.max(500, 24000 / speed_pct), max: 2600 },
+              measured: { degrees: { near: 360, tol: 18 } },
+            },
+          },
+        ],
       );
   });
 
   test("a blocked wheel is off when PROTOCOL.md says, 40 ms of settling included", async () => {
-    for (const speed_pct of [5, 10, 30, 60]) {
+    for (const speed_pct of [5, 10, 30, 60, 100]) {
       const count_ms = (18 / ((speed_pct / 100) * 1200)) * 1000;
       await after(
-        car,
+        { ...fast, hardware: (car as Fields).hardware } as unknown as Json,
         [{ world: { block: "left" } }],
         { device: "left", command: "run_time", args: { ms: 2000, speed_pct } },
         1200,
@@ -307,6 +317,52 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
     });
   });
 
+  test("a wheel that rocks within a slot is not overdue", () => {
+    const rock = (id: number): Step[] => [
+      {
+        send: {
+          op: "command",
+          id,
+          device: "left",
+          command: "run_time",
+          args: { ms: 200, speed_pct: id % 2 ? 5 : -5 },
+        },
+      },
+      { advance_ms: 190 },
+      { send: { op: "read", id: 100 + id, device: "left", channels: ["power_pct"] } },
+      { expect: { id: 100 + id, result: { readings: [{ value: { min: -25, max: 25 } }] } } },
+      { advance_ms: 100 },
+      { expect: { id } },
+    ];
+    return run({
+      name: "rocking",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { world: { block: "left" } },
+        ...[2, 3, 4, 5, 6, 7, 8].flatMap(rock),
+      ],
+    });
+  });
+
+  test("a stopped rotation does not wait for a robot that still turns", () =>
+    run({
+      name: "stop on a turntable",
+      config: car,
+      steps: [
+        ...hello,
+        { expect: { id: 1, ok: true } },
+        { send: { op: "command", id: 2, device: "pair", command: "rotate", args: { angle_deg: 360, speed_pct: 30 } } },
+        { advance_ms: 400 },
+        { world: { spin_deg_s: 40 } },
+        { send: { op: "stop", id: 3 } },
+        { advance_ms: 250 },
+        { expect: { id: 2, result: { reason: "preempted" } } },
+        { expect: { id: 3, result: { motors_stopped: true } } },
+      ],
+    }));
+
   test("a wheel that somebody keeps turning bounds the reversing brake to 200 ms and the stop to 800 ms", () => {
     const power = (id: number, value: Json): Step[] => [
       { send: { op: "read", id, device: "left", channels: ["power_pct"] } },
@@ -367,7 +423,7 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         { world: { spin_deg_s: 40 } },
         ...beats(1),
         { world: { gyro: "silent" } },
-        ...beats(2),
+        { advance_ms: 250 },
         { world: { gyro: "ok" } },
         ...beats(1),
         ...angle(2, { near: 40, tol: 1 }),
@@ -384,6 +440,23 @@ describe.skipIf(!cxx)("the firmware core on this computer", () => {
         { advance_ms: 950 },
         { expect: { id: 1, result: { warnings: [{ contains: "still" }] } } },
         ...angle(2, null),
+      ],
+    }));
+
+  test("a gyro that was silent for most of a window has not found its bias", () =>
+    run({
+      name: "few samples",
+      config: car,
+      steps: [
+        { send: { op: "hello", id: 1, config: "$config" } },
+        { advance_ms: 100 },
+        { world: { gyro: "silent" } },
+        { advance_ms: 380 },
+        { world: { gyro: "ok" } },
+        { advance_ms: 150 },
+        { expect_nothing: true },
+        { advance_ms: 500 },
+        { expect: { id: 1, result: { warnings: [] } } },
       ],
     }));
 
