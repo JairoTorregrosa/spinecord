@@ -33,6 +33,10 @@ export interface ChannelSpec {
   // and each component of a numeric vector). A condition's `changed` takes a difference up to this as no change
   // (CONTRACT §4). Absent = the channel is exact: every difference is a change.
   noise?: number;
+  // The smallest change this channel can show, in its unit (an encoder of 20 slots a turn: 18 deg). On an encoder
+  // the runtime sizes and judges a move with it (CONTRACT §4). Absent = finer than anything the runtime relies on
+  // (a wheel encoder counts whole degrees or finer).
+  resolution?: number;
   // true = the device reports every change of this channel by itself (a page's touch button); a read is answered
   // from the latest value it reported, with that value's ts, at no round trip (CONTRACT §2.2).
   pushed?: boolean;

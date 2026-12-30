@@ -1,8 +1,10 @@
 // In-memory Provider for tests of anything built on the runtime. It simulates time through the injected
 // clock: a motor command "takes" degrees / (speed_pct × deg_s_per_pct) seconds and can be aborted midway.
 // Like a real driver it runs ONE operation per command, cut at 250 ms of device time; it never chunks.
-import type { BackendKind, CommandResult, DeviceSpec, Provider, Reading, Value } from "../protocol/types";
-import type { Clock } from "./clock";
+import { validateSchema } from "../protocol/schema";
+import { RETRYABLE, RuntimeError } from "../protocol/types";
+import type { BackendKind, CommandResult, DeviceSpec, ErrorCode, Provider, Reading, Value } from "../protocol/types";
+import { type Clock, linkAbort } from "./clock";
 
 type Source = Value | null | (() => Value | null);
 export interface MockOptions {
@@ -21,7 +23,16 @@ export interface MockOptions {
   max_speed_pct?: number; // the maximum of every speed argument, as a driver writes the profile's limit; default 100
   pair_brake?: boolean; // false = the pair has no brake{} command (a manifest the runtime must refuse)
   extra?: DeviceSpec[]; // more manifests; their channels read from `values`
+  // Degrees per count of the pair's encoders (18 = 20 slots a turn), declared as `resolution`. `left` and `right`
+  // stay the true shafts; the channels and `measured` show whole counts. Absent: the true angle is shown.
+  resolution_deg?: number;
+  // The pair lists rotate{angle_deg, speed_pct}, which turns until the gyro (needs `gyro`) changed by angle_deg;
+  // the value is the time bound of one operation, ms.
+  rotate_ms?: number;
+  complete?: boolean; // <id>.arm and <id>.gyro have every channel and command CONTRACT §2.3 lists for their kinds
 }
+const refuse = (code: ErrorCode, message: string) =>
+  new RuntimeError(code, `mock: ${message}`, RETRYABLE.includes(code));
 const num = (unit: string, description: string, extra: object = {}) => ({
   type: "number" as const,
   unit,
@@ -46,6 +57,7 @@ export class MockProvider implements Provider {
   echo = false; // run_pair's `measured` repeats what was asked, whatever the wheels did (a driver that does not measure)
   coastDeg = 0; // extra wheel degrees a brake:false operation rolls on after it ends
   stalled = false; // motors do not move and report "stalled"
+  jammed = false; // motors do not move and nothing says so: an operation lasts until it is cut
   stopVerified = true; // what stop() reports
   stops = 0;
   readonly brakes: string[] = []; // devices braked with their own brake{} command
@@ -59,7 +71,16 @@ export class MockProvider implements Provider {
   private readonly clock: Clock;
   private readonly rate: number;
   latency: number; // transport round trip, ms; a test may change it between calls (a link that got slower)
+  scrub = 1; // the share of what the wheels turn that turns the body, under rotate and in the gyro
+  loseHeadingAfterMs: number | undefined; // the gyro stops answering this long into the next rotate
   private readonly opMs: number;
+  private readonly resolution: number;
+  private readonly gyro: MockOptions["gyro"];
+  private readonly rotateMs: number;
+  private readonly running = new Map<string, AbortController>(); // the moving operation of each device
+  private readonly live = new Set<() => void>(); // brings the shafts of a running operation up to now
+  private gyroZero = 0;
+  private offline = false;
   private specs: DeviceSpec[];
   private readonly changed = new Set<() => void>();
 
@@ -70,6 +91,10 @@ export class MockProvider implements Provider {
     this.rate = o.deg_s_per_pct ?? 10;
     this.latency = o.latency_ms ?? 0;
     this.opMs = o.op_ms ?? 250;
+    this.resolution = o.resolution_deg ?? 0;
+    this.gyro = o.gyro;
+    this.rotateMs = o.rotate_ms ?? 0;
+    if (o.rotate_ms && !o.gyro) throw new Error("MockProvider: rotate_ms needs a gyro");
     this.stop_worst_ms = o.stop_worst_ms ?? 100;
     this.frameTs = o.clock.now();
     const id = (local: string) => `${this.id}.${local}`;
@@ -86,6 +111,7 @@ export class MockProvider implements Provider {
       bound: { kind: "instant" as const, max: 0 },
       params: { type: "object" as const, properties: {}, additionalProperties: false },
     };
+    const counts = this.resolution ? { resolution: this.resolution } : {};
     this.specs = [
       {
         id: id("pair"),
@@ -94,8 +120,8 @@ export class MockProvider implements Provider {
         roles: [],
         description: "Two synchronized drive motors.",
         channels: [
-          { name: "left_deg", ...num("deg", "Left wheel encoder.") },
-          { name: "right_deg", ...num("deg", "Right wheel encoder.") },
+          { name: "left_deg", ...num("deg", "Left wheel encoder.", counts) },
+          { name: "right_deg", ...num("deg", "Right wheel encoder.", counts) },
         ],
         commands: [
           {
@@ -113,6 +139,22 @@ export class MockProvider implements Provider {
             },
           },
           ...(o.pair_brake === false ? [] : [instantBrake]),
+          ...(o.rotate_ms
+            ? [
+                {
+                  name: "rotate",
+                  description: "Turns in place until the gyro has changed by angle_deg.",
+                  moves: true,
+                  bound: { kind: "ms" as const, max: o.rotate_ms },
+                  params: {
+                    type: "object" as const,
+                    properties: { angle_deg: { type: "number" }, speed_pct: speed },
+                    required: ["angle_deg", "speed_pct"],
+                    additionalProperties: false,
+                  },
+                },
+              ]
+            : []),
         ],
       },
       {
@@ -121,9 +163,18 @@ export class MockProvider implements Provider {
         kind: "motor",
         roles: [],
         description: "A single motor.",
-        channels: [{ name: "position_deg", ...num("deg", "Encoder position.") }],
+        channels: [
+          { name: "position_deg", ...num("deg", "Encoder position.") },
+          ...(o.complete
+            ? [
+                { name: "speed_deg_s", ...num("deg_s", "Speed.") },
+                { name: "stalled", type: "boolean" as const, description: "The last operation was blocked." },
+              ]
+            : []),
+        ],
         commands: [
           instantBrake,
+          ...(o.complete ? [{ ...instantBrake, name: "reset_position", description: "Sets position_deg to 0." }] : []),
           {
             name: "run_degrees",
             description: "Turns by degrees.",
@@ -249,8 +300,11 @@ export class MockProvider implements Provider {
               kind: "gyro",
               roles: [],
               description: "Gyro.",
-              channels: [{ name: "angle_deg", ...num("deg", "Accumulated rotation.") }],
-              commands: [],
+              channels: [
+                { name: "angle_deg", ...num("deg", "Accumulated rotation.") },
+                ...(o.complete ? [{ name: "rate_deg_s", ...num("deg_s", "Rotation rate.") }] : []),
+              ],
+              commands: o.complete ? [{ ...instantBrake, name: "reset", description: "Sets angle_deg to 0." }] : [],
             } satisfies DeviceSpec,
           ]
         : []),
@@ -262,16 +316,44 @@ export class MockProvider implements Provider {
     this.values.set(id("color.rgb"), [10, 20, 30]);
     this.values.set(id("camera.fps"), 15);
     this.values.set(id("gas.ppm"), 412);
-    this.values.set(id("pair.left_deg"), () => this.left);
-    this.values.set(id("pair.right_deg"), () => this.right);
+    this.values.set(id("pair.left_deg"), () => this.shown(this.left));
+    this.values.set(id("pair.right_deg"), () => this.shown(this.right));
     this.values.set(id("arm.position_deg"), () => this.arm);
+    this.values.set(id("arm.speed_deg_s"), 0);
+    this.values.set(id("arm.stalled"), () => this.stalled);
     this.values.set(
       id("gyro.angle_deg"),
-      () => (o.gyro?.sign ?? 1) * ((this.right - this.left) / 2) * (o.gyro?.heading_per_wheel_deg ?? 0),
+      () => ((this.right - this.left) / 2) * this.headingPerWheel() - this.gyroZero,
     );
+    this.values.set(id("gyro.rate_deg_s"), 0);
+  }
+
+  private headingPerWheel(): number {
+    return (this.gyro?.sign ?? 1) * (this.gyro?.heading_per_wheel_deg ?? 0) * this.scrub;
+  }
+  /** What the encoder shows of a shaft angle: the counts it has passed. */
+  private shown(deg: number): number {
+    return this.resolution ? Math.floor(deg / this.resolution + 1e-9) * this.resolution : deg;
+  }
+  /** How far a shaft at `from` turns until its encoder shows `ask` more, rounded to whole counts. */
+  private travel(from: number, ask: number): number {
+    if (!this.resolution) return ask;
+    const n = Math.sign(ask) * Math.round(Math.abs(ask) / this.resolution);
+    const edge = this.shown(from) + n * this.resolution;
+    // a count going down shows just under the edge above it
+    return n === 0 ? 0 : (n > 0 ? edge : edge + this.resolution * (1 - 1e-6)) - from;
+  }
+  /** The link closes: what runs fails, and every later call answers robot_offline. */
+  closeLink(): void {
+    this.offline = true;
+    for (const c of this.running.values()) c.abort();
+  }
+  private online(): void {
+    if (this.offline) throw refuse("robot_offline", "the link is closed");
   }
 
   async devices(): Promise<DeviceSpec[]> {
+    this.online();
     this.scans++;
     if (this.failScans > 0) {
       this.failScans--;
@@ -297,12 +379,16 @@ export class MockProvider implements Provider {
   }
 
   async read(device: string, channels?: string[], opts?: { allow_mode_switch?: boolean }): Promise<Reading[]> {
+    this.online();
     if (opts?.allow_mode_switch) this.switchReads++;
     this.reads.push(device);
     if (this.latency) await this.clock.sleep(this.latency / 2); // request on its way
     if (this.failRead === device) throw new Error(`mock: ${device} unplugged`);
     const spec = this.specs.find((d) => d.id === device);
-    if (!spec) throw new Error(`mock: no device ${device}`);
+    if (!spec) throw refuse("unknown_device", `no device ${device}`);
+    for (const c of channels ?? [])
+      if (!spec.channels.some((x) => x.name === c)) throw refuse("unknown_channel", `${device} has no channel ${c}`);
+    for (const update of this.live) update();
     const got = (channels ?? spec.channels.filter((c) => c.active !== false).map((c) => c.name)).map(
       (channel): Reading => {
         if (spec.channels.find((c) => c.name === channel)?.active === false) {
@@ -341,6 +427,36 @@ export class MockProvider implements Provider {
     args: Record<string, Value>,
     caller: AbortSignal,
   ): Promise<CommandResult> {
+    this.online();
+    const spec = this.specs.find((d) => d.id === device);
+    if (!spec) throw refuse("unknown_device", `no device ${device}`);
+    const cmd = spec.commands.find((c) => c.name === command);
+    if (!cmd) throw refuse("unknown_command", `${device} has no command ${command}`);
+    const wrong = validateSchema(cmd.params, args, "args");
+    if (wrong.length) throw refuse("invalid_argument", `${device} ${command}: ${wrong.join("; ")}`);
+    if (!cmd.moves) {
+      if (command === "brake") this.running.get(device)?.abort();
+      return this.operate(device, command, args, caller);
+    }
+    if (this.running.has(device)) throw refuse("busy", `${device} already runs an operation`);
+    const op = new AbortController();
+    linkAbort(caller, op);
+    this.running.set(device, op);
+    try {
+      const result = await this.operate(device, command, args, op.signal);
+      this.online(); // the link closed under it
+      return result;
+    } finally {
+      this.running.delete(device);
+    }
+  }
+
+  private async operate(
+    device: string,
+    command: string,
+    args: Record<string, Value>,
+    caller: AbortSignal,
+  ): Promise<CommandResult> {
     const called = this.clock.now();
     // On a slow link an abort travels like the request did: it reaches the device half a round trip after it
     // was raised, and never before the request it aborts.
@@ -365,35 +481,81 @@ export class MockProvider implements Provider {
     };
     // Moves `apply(fraction)` over `ms`, stopping where an abort lands.
     // One operation, cut at 250 ms of device time: a longer request only gets that far (the caller chunks).
-    const motion = async (ms: number, apply: (f: number) => void) => {
+    const motion = async (ms: number, apply: (f: number) => void, opMs = 250) => {
       if (this.stalled) {
         await this.clock.sleep(Math.min(ms, 100), signal);
         return "stalled" as const;
       }
-      await this.clock.sleep(Math.min(ms, this.opMs), signal);
-      const f = ms > 0 ? Math.min(1, (this.clock.now() - t0) / ms) : 1;
+      if (this.jammed) {
+        await this.clock.sleep(opMs, signal);
+        limited = !signal.aborted;
+        return limited ? ("timeout" as const) : ("preempted" as const);
+      }
+      const done = () => (ms > 0 ? Math.min(1, (this.clock.now() - t0) / ms) : 1);
+      const live = () => apply(done());
+      this.live.add(live); // a reading taken meanwhile shows the shafts where they are
+      await this.clock.sleep(Math.min(ms, opMs), signal);
+      this.live.delete(live);
+      const f = done();
       apply(f);
-      limited = !signal.aborted && f < 1;
+      limited = !signal.aborted && ms > opMs;
       return signal.aborted ? ("preempted" as const) : limited ? ("timeout" as const) : ("completed" as const);
     };
     const local = device.slice(this.id.length + 1);
     if (local === "pair" && command === "run_pair") {
       const op = this.log.filter((x) => x.command === "run_pair").length + 1;
       const dir = this.reverseFromOp && op >= this.reverseFromOp ? -1 : 1;
-      const l = Number(args.left_deg),
-        r = Number(args.right_deg);
       const l0 = this.left,
         r0 = this.right;
-      const reason = await motion((Math.max(Math.abs(l), Math.abs(r)) / (speed * this.rate)) * 1000, (f) => {
-        this.left = l0 + dir * l * f * this.slip;
-        this.right = r0 + dir * r * f * this.slip;
-      });
-      const out = this.echo ? { left_deg: l, right_deg: r } : { left_deg: this.left - l0, right_deg: this.right - r0 };
+      const l = this.travel(l0, Number(args.left_deg)),
+        r = this.travel(r0, Number(args.right_deg));
+      const reason = await motion(
+        (Math.max(Math.abs(l), Math.abs(r)) / (speed * this.rate)) * 1000,
+        (f) => {
+          this.left = l0 + dir * l * f * this.slip;
+          this.right = r0 + dir * r * f * this.slip;
+        },
+        this.opMs,
+      );
+      const out = this.echo
+        ? { left_deg: Number(args.left_deg), right_deg: Number(args.right_deg) }
+        : { left_deg: this.shown(this.left) - this.shown(l0), right_deg: this.shown(this.right) - this.shown(r0) };
       if (args.brake === false && reason !== "stalled") {
         this.left += dir * Math.sign(l) * this.coastDeg;
         this.right += dir * Math.sign(r) * this.coastDeg;
       } // rolls on, unseen by `measured`
       return finish(reason, out);
+    }
+    if (local === "pair" && command === "rotate") {
+      const l0 = this.left,
+        r0 = this.right;
+      const w = Number(args.angle_deg) / this.headingPerWheel(); // each wheel's degrees, right forward
+      const lost = this.loseHeadingAfterMs;
+      const reason = await motion(
+        (Math.abs(w) / (speed * this.rate)) * 1000,
+        (f) => {
+          this.left = l0 - w * f * this.slip;
+          this.right = r0 + w * f * this.slip;
+        },
+        Math.min(this.rotateMs, lost ?? Infinity),
+      );
+      if (lost !== undefined && reason === "timeout") {
+        this.readErrors.set(`${this.id}.gyro.angle_deg`, "the gyro does not answer");
+        throw refuse("device_offline", `${this.id}.gyro stopped answering during the turn; the pair was braked`);
+      }
+      return finish(reason, {
+        angle_deg: ((this.right - r0 - (this.left - l0)) / 2) * this.headingPerWheel(),
+        left_deg: this.shown(this.left) - this.shown(l0),
+        right_deg: this.shown(this.right) - this.shown(r0),
+      });
+    }
+    if (local === "gyro" && command === "reset") {
+      this.gyroZero = ((this.right - this.left) / 2) * this.headingPerWheel();
+      return finish("completed", {});
+    }
+    if (local === "arm" && command === "reset_position") {
+      this.arm = 0;
+      return finish("completed", {});
     }
     if (local === "arm" && command === "run_degrees") {
       const d = Number(args.degrees),
@@ -429,7 +591,9 @@ export class MockProvider implements Provider {
   }
 
   async stop(): Promise<{ motors_stopped: boolean }> {
+    this.online();
     this.stops++;
+    for (const c of this.running.values()) c.abort();
     if (this.stopDelayMs) await this.clock.sleep(this.stopDelayMs);
     return { motors_stopped: this.stopVerified };
   }
