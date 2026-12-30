@@ -205,6 +205,41 @@ describe("coarse encoders", () => {
     }
   });
 
+  test("wheels that arrived and a heading that did not: a drive, an arc and a turn on the wheels say so", async () => {
+    // off by more than one count on each wheel turns (8.48 degrees), and than a tenth of what was asked
+    for (const [tool, args, asked, fine, bad] of [
+      ["drive", { distance_cm: 30 }, 0, 8, 9],
+      ["arc", { radius_cm: 25, angle_deg: 60 }, 60, 52, 3],
+      ["arc", { radius_cm: 25, angle_deg: 60 }, 60, 68, 72],
+      ["arc", { radius_cm: 10, angle_deg: -180 }, -180, -164, -160],
+      ["turn", { angle_deg: 90 }, 90, 82, 75],
+    ] as const)
+      for (const resolution_deg of [COUNT, 1])
+        for (const [turned, ok] of [
+          [fine, true],
+          [bad, false],
+        ] as const) {
+          const s = car({ resolution_deg });
+          s.mock.values.set("mock.gyro.angle_deg", () => (s.ops().length ? turned : 0));
+          const d = await s.call(tool, args);
+          const where = `${tool} ${asked}, turned ${turned}, ${resolution_deg} degrees a count`;
+          // a coarse pair is judged by the heading; fine encoders that arrived are believed, and the problem is told
+          const coarse = resolution_deg === COUNT;
+          expect([where, d.reason]).toEqual([where, ok || !coarse ? "completed" : "stalled"]);
+          if (coarse || !ok) expect([where, d.problem === undefined]).toEqual([where, ok]);
+          if (!ok)
+            expect(d.problem).toContain(`the heading changed by ${turned} degrees where ${asked < 0 ? "-" : ""}`);
+        }
+    // one that ends by its condition was not to arrive
+    const s = car();
+    s.mock.values.set("mock.gyro.angle_deg", () => (s.ops().length ? 40 : 0));
+    const until = { device: "mock.pair", channel: "left_deg", op: "gte", value: 10 * COUNT };
+    expect(await s.call("drive", { distance_cm: 60, until })).not.toHaveProperty("problem");
+    // without a heading there is nothing to compare
+    const none = car({ heading: { device: "mock.nose", channel: "angle_deg" } });
+    expect(await none.call("drive", { distance_cm: 30 })).not.toHaveProperty("problem");
+  });
+
   test("a coarse encoder whose operations are not bounded in time is refused at registration", async () => {
     const e = await car({ op_ms: undefined })
       .rt.ready()

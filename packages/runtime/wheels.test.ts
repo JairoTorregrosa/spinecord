@@ -348,6 +348,7 @@ describe("wheels that differ, 18 degrees per count", () => {
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     // the two wheels show one count of difference at most, and each stands somewhere inside its last one
     const most = 3 * HEADING_PER_COUNT;
+    let crooked = 0;
     for (let i = 0; i < 80; i++) {
       const o: PlantOptions = {
         motors: [0.8 + 0.2 * random(), 0.8 + 0.2 * random()],
@@ -359,10 +360,15 @@ describe("wheels that differ, 18 degrees per count", () => {
       const s = car(o);
       const d = await s.call("drive", args);
       const where = JSON.stringify([o, args, d]);
-      expect([where, d.reason]).toEqual([where, "completed"]);
+      // nor is it done when the heading is off by more than one count on each wheel, and it says so
+      const straight = Math.abs(s.plant.heading) <= 2 * HEADING_PER_COUNT;
+      expect([where, d.reason]).toEqual([where, straight ? "completed" : "stalled"]);
+      expect(d.problem === undefined).toBe(straight);
+      if (!straight) crooked++;
       expect([where, Math.abs(s.plant.heading) <= most]).toEqual([where, true]);
       expect([where, Math.abs(d.measured.distance_cm - args.distance_cm) <= 1.6]).toEqual([where, true]);
     }
+    expect(crooked).toBeLessThanOrEqual(4);
   });
 });
 
