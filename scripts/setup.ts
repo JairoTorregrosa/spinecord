@@ -19,7 +19,7 @@ import {
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, isAbsolute, join, posix, win32 } from "node:path";
 import { parseRobotName } from "../apps/local/src/config";
-import { MOVES } from "../apps/local/src/twin-build";
+import { MOVES } from "../apps/local/src/drivers/ev3-family";
 import { PAYS_AHEAD, paysBeforeProfile, type Env } from "../examples/assistant/setup";
 
 const REPO = join(import.meta.dir, "..");

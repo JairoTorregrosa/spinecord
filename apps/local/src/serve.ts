@@ -59,10 +59,7 @@ export async function serve(config: LocalConfig, fleetOptions: Omit<FleetOptions
     log("view", { url: view.url });
   }
   void chat?.start();
-  if (fleet.bridge)
-    process.stderr.write(
-      `spinecord: to lend the EV3, open ${fleet.bridge.url} in Chrome or Edge and press "Connect EV3"\n`,
-    );
+  for (const n of fleet.notices) process.stderr.write(`spinecord: ${n}\n`);
 
   if (fleet.pages) {
     const p = fleet.pages;

@@ -76,6 +76,14 @@ const FORBIDDEN: Record<string, string[]> = {
   ],
 };
 
+// Inside apps/local a robot family is known only to its adapter (apps/local/src/drivers): the rest of its src reaches a
+// robot through the registry. The files here are the exceptions, one EV3 thing each: the bridge page's socket is an
+// EV3 transport, and the 3D view draws the simulated brick.
+const FAMILY_PACKAGES = ["driver-ev3", "driver-ev3dev", "sim-ev3"].map((p) => `packages/${p}`);
+const FAMILY_FILES = ["hid-bridge.ts", "view.ts"].map((f) => `apps/local/src/${f}`);
+const knowsFamilies = (rel: string): boolean =>
+  !rel.startsWith("apps/local/src/") || rel.startsWith("apps/local/src/drivers/") || FAMILY_FILES.includes(rel);
+
 function* walk(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name === "dist") continue;
@@ -135,6 +143,8 @@ for (const unit of units) {
           !rel.endsWith(".test.ts")
         )
           problems.push(`${rel}:${i + 1}: apps/twin-view reads packages/lego-parts only in src/lego.ts (${spec})`);
+        else if (FAMILY_PACKAGES.includes(to) && !knowsFamilies(rel))
+          problems.push(`${rel}:${i + 1}: only an adapter in apps/local/src/drivers imports ${name} (${spec})`);
         else if (unit.startsWith("packages/") && kind === "apps")
           problems.push(`${rel}:${i + 1}: ${unit} must not import an app (${spec})`);
         else if (FORBIDDEN[unit]?.includes(to))

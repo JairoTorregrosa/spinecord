@@ -22,7 +22,7 @@ import { basename, join } from "node:path";
 import { World, parseWorld, type Rect, type WorldConfig } from "../../../packages/sim-world/world";
 import { MAX_SIBLING_WORLD_BYTES, REPO, loadConfig, mapNameMismatches } from "../src/config";
 import { LocalRobot } from "../src/robot";
-import { twinRuntime } from "../src/sources";
+import { twinRuntime } from "./twin";
 import { callTool } from "../src/tools";
 
 const DEPLOYMENTS = join(REPO, "deployments");

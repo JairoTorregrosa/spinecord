@@ -21,6 +21,7 @@ const meta = (name: string): string => {
 const fragment = new URLSearchParams(location.hash.slice(1));
 const token = fragment.get("t") ?? meta("spinecord-token");
 const robots = meta("spinecord-robots").split(" ").filter(Boolean);
+const reserved = meta("spinecord-reserved").split(" ").filter(Boolean);
 const lang = fragment.get("lang") ?? meta("spinecord-lang");
 const touchScreen = matchMedia("(pointer: coarse)").matches;
 
@@ -100,9 +101,9 @@ pads.forEach((b, i) => {
 const lendButton = el<HTMLButtonElement>("lend");
 lendButton.addEventListener("click", () => {
   const name = nameInput.value.trim();
-  if (!/^[a-z][a-z0-9_-]{0,15}$/.test(name) || name === "ev3" || name === "sim") {
+  if (!/^[a-z][a-z0-9_-]{0,15}$/.test(name) || reserved.includes(name)) {
     el("setup-error").textContent =
-      "The name is 1 to 16 lowercase letters, digits, - or _, starting with a letter, and not ev3 or sim.";
+      `The name is 1 to 16 lowercase letters, digits, - or _, starting with a letter, and not ${reserved.join(" or ")}.`;
     return;
   }
   el("setup-error").textContent = "";

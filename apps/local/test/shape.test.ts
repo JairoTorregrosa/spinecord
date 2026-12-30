@@ -7,7 +7,8 @@ import { SimBrick } from "../../../packages/sim-ev3/brick";
 import { World, parseWorld } from "../../../packages/sim-world/world";
 import { EXAMPLE, loadConfig } from "../src/config";
 import { LocalRobot } from "../src/robot";
-import { buildFleet, ev3Runtime } from "../src/sources";
+import { ev3Runtime } from "../src/drivers/ev3";
+import { buildFleet } from "../src/sources";
 import { ARM, armWorks, file, toolsOf } from "./arm";
 
 describe("the arm example: no pair, no drivetrain", () => {

@@ -116,3 +116,12 @@ test("code naming a deployment's map in a string fails; a test that loads it doe
   expect(check({ ...files, "apps/local/src/a.ts": `// la ${MAP} del fondo\n` }).code).toBe(0);
   expect(check({ ...files, "apps/local/test/a.test.ts": `const w = "${MAP}.json";\n` }).code).toBe(0);
 });
+
+test("inside apps/local/src only the adapters import a robot family's package", () => {
+  const line = `import { provider } ${FROM} "../../../packages/driver-ev3/provider";\n`;
+  const adapter = line.replace("../../../", "../../../../");
+  expect(check({ ...TREE, "apps/local/src/drivers/a.ts": adapter }).code).toBe(0);
+  const r = check({ ...TREE, "apps/local/src/config.ts": line });
+  expect(r.code).toBe(1);
+  expect(r.text).toContain("apps/local/src/config.ts:1: only an adapter in apps/local/src/drivers imports driver-ev3");
+});

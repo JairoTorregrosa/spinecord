@@ -10,8 +10,10 @@ import { join, posix, win32 } from "node:path";
 import { paysBeforeProfile, type Env } from "../../../examples/assistant/setup";
 import { loadConfig, REPO, type LocalConfig } from "./config";
 import { CHAT_SDK_INSTALL, chatSdkMissing } from "./chat-sdk";
+import { DRIVERS } from "./drivers";
+import { familyOf, flagList, type Driver, type Registry } from "./drivers/driver";
 import { chooseInterface, defaultRouteAddress } from "./lan";
-import { describeTwin, describeUnconfirmed, footprintClash, sensorPoseClash } from "./twin-build";
+import { describeUnconfirmed } from "./twin-build";
 
 export type Status = "ok" | "warn" | "fail";
 export interface Line {
@@ -90,9 +92,10 @@ const LINUX_BROWSERS = [
 ] as const;
 
 /** The ports the server would bind for that config, on 127.0.0.1 unless said. */
-export function portsOf(c: LocalConfig): { port: number; what: string }[] {
+export function portsOf(c: LocalConfig, drivers: Registry = DRIVERS): { port: number; what: string }[] {
   const out: { port: number; what: string }[] = [];
-  if (c.robots.some((r) => r.source === "ev3")) out.push({ port: c.port, what: "the EV3 bridge page, --port" });
+  for (const d of drivers)
+    if (d.page && c.robots.some((r) => r.source === d.id)) out.push({ port: c.port, what: d.page.what });
   if (c.pages && c.pages.port !== 0) {
     out.push({ port: c.pages.port, what: "the page listener, --page-port" });
     if (c.pages.lan) out.push({ port: c.pages.port + 1, what: "the --lan listener, probed on 127.0.0.1 only" });
@@ -114,22 +117,21 @@ function checkBun(p: Probes): Line {
       };
 }
 
-function checkBrowser(p: Probes, needs: { ev3: boolean; pages: boolean }): Line {
+/** `used`: the drivers of these robots; `pages`: they take pages. */
+function checkBrowser(p: Probes, drivers: Registry, used: readonly Driver[], pages: boolean): Line {
   const found =
     p.platform === "linux"
       ? LINUX_BROWSERS.map(([name, cmd]) => ({ name, path: p.which(cmd) })).find((b) => b.path !== null)
       : browserPaths(p).find((b) => p.exists(b.path));
-  const why = needs.ev3
-    ? " --ev3 needs one: WebHID, the USB link of a stock EV3, runs in Chrome and Edge only."
-    : needs.pages
-      ? " --pages needs one: the page runs in Chrome or Edge."
-      : "";
+  const driver = used.find((d) => d.browser !== undefined);
+  const needing = flagList([...drivers.filter((d) => d.browser !== undefined).map((d) => d.id), "pages"]);
+  const why = driver ? ` ${driver.browser}` : pages ? " --pages needs one: the page runs in Chrome or Edge." : "";
   if (found) return { status: "ok", check: "browser", reason: `${found.name} at ${found.path}${why ? `.${why}` : ""}` };
-  if (!needs.ev3 && !needs.pages)
+  if (!driver && !pages)
     return {
       status: "ok",
       check: "browser",
-      reason: "no Chrome or Edge found; these robots need none (--ev3 and --pages do)",
+      reason: `no Chrome or Edge found; these robots need none (${needing} do)`,
     };
   return {
     status: "fail",
@@ -139,8 +141,8 @@ function checkBrowser(p: Probes, needs: { ev3: boolean; pages: boolean }): Line 
   };
 }
 
-async function checkPorts(p: Probes, c: LocalConfig): Promise<Line[]> {
-  const ports = portsOf(c);
+async function checkPorts(p: Probes, c: LocalConfig, drivers: Registry): Promise<Line[]> {
+  const ports = portsOf(c, drivers);
   if (ports.length === 0) return [{ status: "ok", check: "ports", reason: "these robots listen on no port" }];
   const out: Line[] = [];
   // run from inside a Claude Code session, the holder is most likely that session's own spinecord
@@ -372,10 +374,13 @@ export interface DoctorOptions {
   checkMs?: number;
   /** chat-sdk.ts chatSdkMissing; tests pass their own. */
   chatSdkMissing?: () => string | null;
+  /** The registry of drivers. Default: the server's own. */
+  drivers?: Registry;
 }
 
 export async function doctor(o: DoctorOptions, p: Probes): Promise<{ lines: Line[]; code: 0 | 1 }> {
   const ms = o.checkMs ?? CHECK_MS;
+  const drivers = o.drivers ?? DRIVERS;
   const lines: Line[] = [];
   const add = (l: Line | Line[] | null) => {
     if (l) lines.push(...(Array.isArray(l) ? l : [l]));
@@ -383,7 +388,7 @@ export async function doctor(o: DoctorOptions, p: Probes): Promise<{ lines: Line
   if (!o.filesOnly) add(checkBun(p));
   let config: LocalConfig | null = null;
   try {
-    config = loadConfig(o.robotArgs);
+    config = loadConfig(o.robotArgs, drivers);
     add({
       status: "ok",
       check: "robots",
@@ -392,21 +397,11 @@ export async function doctor(o: DoctorOptions, p: Probes): Promise<{ lines: Line
     // what each twin will have, so that a person can compare it with the robot on the table
     for (const r of config.robots)
       if (r.source === "twin") {
-        add({
-          status: "ok",
-          check: `twin ${r.id}`,
-          reason: describeTwin(r.robot, r.world, r.ownBuild === true, r.build?.drive),
-        });
-        const clash = footprintClash(r.robot, r.world, r.build);
-        if (clash)
-          add({
-            status: "warn",
-            check: `footprint ${r.id}`,
-            reason: clash,
-            next: "a measured value wins; else a recognised build's axle track wins over a footprint read from the photo unless the wheels are visibly further apart (then axle_track_cm = its width minus one wheel or track width), and a default footprint loses (half_width_cm = half of axle track plus one wheel or track width)",
-          });
-        const pose = sensorPoseClash(r.world, r.ownBuild === true);
-        if (pose) add({ status: "warn", check: `distance sensor ${r.id}`, ...pose });
+        // loadConfig refuses a twin of a family without one
+        const twin = familyOf(drivers, r.robot, r.id).twin!;
+        add({ status: "ok", check: `twin ${r.id}`, reason: twin.describe(r) });
+        for (const w of twin.warnings(r))
+          add({ status: "warn", check: `${w.check} ${r.id}`, reason: w.reason, next: w.next });
         if (r.unconfirmed?.length)
           add({
             status: "warn",
@@ -432,14 +427,21 @@ export async function doctor(o: DoctorOptions, p: Probes): Promise<{ lines: Line
     });
   }
   if (o.filesOnly) return { lines, code: lines.some((l) => l.status === "fail") ? 1 : 0 };
-  const needs = config
-    ? { ev3: config.robots.some((r) => r.source === "ev3"), pages: !!config.pages }
-    : { ev3: o.robotArgs.some((a) => a.startsWith("--ev3")), pages: o.robotArgs.some((a) => a.startsWith("--pages")) };
-  add(checkBrowser(p, needs));
+  const has = (id: string) =>
+    config ? config.robots.some((r) => r.source === id) : o.robotArgs.some((a) => a.startsWith(`--${id}`));
+  const pages = config ? !!config.pages : has("pages");
+  add(
+    checkBrowser(
+      p,
+      drivers,
+      drivers.filter((d) => has(d.id)),
+      pages,
+    ),
+  );
   // ahead of `claude mcp get`, which starts the registered server and so binds its ports for a moment
   if (config) {
     const c = config;
-    add(await bounded("ports", ms * 2, () => checkPorts(p, c)));
+    add(await bounded("ports", ms * 2, () => checkPorts(p, c, drivers)));
     if (c.pages?.lan) {
       add(await bounded("lan", ms, async () => checkLan(p, c, await p.defaultRoute())));
       add(await bounded("firewall", ms, () => checkFirewall(p)));
