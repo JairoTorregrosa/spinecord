@@ -369,6 +369,7 @@ export const EV3_FAMILY: RobotFamily = {
   id: "ev3",
   provider: "ev3",
   keys: ["hardware", "pair"],
+  hardware: ["low_battery_v", "max_tone_ms", "tone_volume_pct", "speech_volume_pct", "ir_channel"],
   help: {
     shape: "{hardware, profile, pair?, twin?, description?, name?}",
     notes: `For --ev3dev its hardware also needs speech_volume_pct. pair and

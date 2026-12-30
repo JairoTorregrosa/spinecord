@@ -26,6 +26,7 @@ const family: RobotFamily = {
   id: "toy",
   provider: "toy",
   keys: ["hardware", "pair"],
+  hardware: ["wheels"],
   help: { shape: "{driver, hardware: {wheels}, profile, pair}", notes: "It exists in tests only." },
   parse(raw, where): ToyFile {
     const { obj, positive } = fieldReaders(where);

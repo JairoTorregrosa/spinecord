@@ -8,6 +8,7 @@ import type { SimBrick } from "../../../../packages/sim-ev3/brick";
 import type { WorldHost } from "../../../../packages/sim-world/world-provider";
 import type { Log } from "../attach";
 import type { BridgePageFiles, BridgeServer } from "../hid-bridge";
+import { isObj } from "../inputs";
 import type { LocalRobot } from "../robot";
 import type { TwinBuild } from "../twin-build";
 
@@ -52,6 +53,14 @@ export interface TwinBody {
   providers: (Provider | ((limits: Limits) => Provider))[];
   /** The simulated EV3 the 3D view draws; a family with `FamilyTwin.view` gives it. */
   brick?: SimBrick;
+  /** Ends what the body runs by itself, after the robot was stopped. Absent: it runs nothing. */
+  close?(): Promise<void>;
+}
+/** `--doctor`: something doubtful about a robot, a `warn` line named `<check> <robot id>`. */
+export interface Doubt {
+  check: string;
+  reason: string;
+  next: string;
 }
 export interface FamilyTwin {
   /** The family's own key in `twin`, and the world extension it is merged into (`extensions.<section>`). */
@@ -78,8 +87,8 @@ export interface FamilyTwin {
   build(s: TwinSource, time?: { now(): number; sleep(ms: number): Promise<void> }): TwinBody;
   /** `--doctor`: one line of what the twin will have, for a person to compare with the robot on the table. */
   describe(s: TwinSource): string;
-  /** `--doctor`: what of the build is doubtful, each a `warn` line named `<check> <robot id>`. */
-  warnings(s: TwinSource): { check: string; reason: string; next: string }[];
+  /** `--doctor`: what of the build is doubtful. */
+  warnings(s: TwinSource): Doubt[];
 }
 
 /** Robots whose files have one shape and whose twins are one kind (CONTRACT §3, `driver`). Drivers may share it. */
@@ -90,6 +99,8 @@ export interface RobotFamily {
   provider: string;
   /** Top-level keys of its robot file, besides the ones every family has. */
   keys: readonly string[];
+  /** Fields of its `hardware`: they tell whose file one without `driver` is. */
+  hardware: readonly string[];
   /** For `--help`: the shape of its robot file, and what to know about it. */
   help: { shape: string; notes: string };
   /** Validates a whole robot file. `where` prefixes every message. */
@@ -161,6 +172,8 @@ export interface Driver<S extends HardwareSource = HardwareSource> {
   page?: { what: string };
   /** `--doctor`: why it needs Chrome or Edge. Absent: it needs none. */
   browser?: string;
+  /** `--doctor`: what of the source is doubtful on this computer. `mode`: a file's POSIX permission bits, null on Windows. */
+  warnings?(s: S, mode: (path: string) => number | null): Doubt[];
   attach(s: S, c: AttachContext): Attached | Promise<Attached>;
 }
 export type Registry = readonly Driver[];
@@ -169,11 +182,20 @@ export type SourceOf<D> = D extends Driver<infer S> ? S : never;
 
 export const familiesOf = (drivers: Registry): RobotFamily[] => [...new Set(drivers.map((d) => d.family))];
 
-/** The family of a robot file, by its `driver`. */
+/** The family of a robot file, by its `driver`. Throws when it names none and its hardware is another family's. */
 export function familyOf(drivers: Registry, file: unknown, where: string): RobotFamily {
   const id = familyId(file, where);
   const families = familiesOf(drivers);
   const family = families.find((f) => f.id === id);
+  if (family && isObj(file) && file.driver === undefined && isObj(file.hardware)) {
+    const has = Object.keys(file.hardware);
+    const holds = (f: RobotFamily) => has.some((k) => f.hardware.includes(k));
+    const its = holds(family) ? undefined : families.find(holds);
+    if (its)
+      throw new Error(
+        `${where}: driver is missing, and its hardware (${has.join(", ")}) is that of a robot of the family "${its.id}": add "driver": "${its.id}" to the file`,
+      );
+  }
   if (family) return family;
   const way = drivers.find((d) => d.id === id);
   throw new Error(
