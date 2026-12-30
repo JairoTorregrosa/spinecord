@@ -439,7 +439,7 @@ describe("wheels with a fine encoder", () => {
     for (const [share, tool, args, turned] of [
       [0.82, "drive", { distance_cm: 100 }, -76],
       [0.88, "drive", { distance_cm: 100 }, -50],
-      [0.8, "arc", { radius_cm: 60, angle_deg: 60 }, 3],
+      [0.8, "arc", { radius_cm: 60, angle_deg: -60 }, -104],
     ] as const) {
       const s = car({ count: 1 });
       const command = s.plant.command.bind(s.plant);

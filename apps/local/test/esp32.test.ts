@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TOKEN_ENV } from "../../../packages/driver-esp32/src/token";
+import { FakeClock } from "../../../packages/runtime/clock";
 import { SimEsp32 } from "../../../packages/sim-esp32/sim";
 import { carFile, floor, serveBoard } from "../../../packages/sim-esp32/testkit";
 import { World } from "../../../packages/sim-world/world";
@@ -86,6 +87,38 @@ describe("configured", () => {
   });
   test("a twin of it has no 3D body yet, and says so", () => {
     expect(() => loadConfig(["--twin", CAR, "--view"])).toThrow('no body for a robot of driver "esp32"');
+  });
+  test("a twin that would have to guess is refused, naming the file and the field; what the car really is reaches it", async () => {
+    const car = JSON.parse(readFileSync(CAR, "utf8"));
+    const twin = (edit: (raw: any) => void) => {
+      const raw = structuredClone(car);
+      edit(raw);
+      return ["--twin", file("edited.json", raw)];
+    };
+    const refused = (edit: (raw: any) => void) => expect(() => loadConfig(twin(edit)));
+    refused((r) => (r.twin.drive = { mass_g: 500, grip: 0.8 })).toThrow("twin.drive.mass_g");
+    refused((r) => (r.twin.drive = { tread: "rubber" })).toThrow("twin.drive.tread");
+    refused((r) => (r.twin.view = {})).toThrow("twin.view");
+    refused((r) => (r.twin.esp32 = {})).toThrow("twin.esp32");
+    refused((r) => (r.hardware.sensors.light = { type: "analog", pin: 36 })).toThrow(
+      /edited\.json: hardware\.sensors\.light is an analog sensor/,
+    );
+    const hills = join(REPO, "deployments", "orugas", "worlds", "rampa.json");
+    expect(() => loadConfig(["--twin", CAR, "--world", hills])).toThrow("terrain");
+
+    const went = async (edit: (raw: any) => void) => {
+      const fleet = await buildFleet(loadConfig(twin(edit)), { log: () => {}, clock: new FakeClock() });
+      try {
+        await callTool(fleet.robots, "drive", { robot_id: "car-sim", distance_cm: 20 });
+        const args = { robot_id: "car-sim", device: "sim.world", channels: ["pose"] };
+        return ((await callTool(fleet.robots, "read_device", args)).envelope as any).data.readings[0].value[0] - 60;
+      } finally {
+        await fleet.shutdown();
+      }
+    };
+    const believed = await went(() => {});
+    const bigger = await went((r) => (r.twin.drive = { wheel_diameter_cm: 9.75 }));
+    expect(bigger / believed).toBeCloseTo(1.5, 1);
   });
   test("the help, the doctor and --print-add know it, and none shows the token", async () => {
     expect(usage()).toContain("--esp32 <robot.json>");

@@ -218,6 +218,51 @@ test("a board that goes silent without closing is given up in under 2 s, and not
   expect(down[0]).toMatch(/no line from the board|did not answer/);
 });
 
+test("an idle link whose board went silent is given up too: nobody had to ask it anything", async () => {
+  let socket!: Socket;
+  const { provider, down } = await board(undefined, { connect: (s) => void (socket = s) });
+  await provider.devices();
+  socket.pause();
+  const t0 = performance.now();
+  while (!down.length && performance.now() - t0 < 4000) await new Promise((r) => setTimeout(r, 20));
+  expect(down[0]).toContain("no line from the board for 1500 ms");
+});
+
+test("a board whose watchdog fired says so, and the message blames this computer and not another client", async () => {
+  const { provider, down } = await board((m, say, socket) => {
+    if (m.op !== "command") return;
+    say({ ev: "watchdog" });
+    socket.end();
+  });
+  const e = await failure(run(provider));
+  expect(e.message).toContain("the board heard nothing from this computer for 1000 ms");
+  expect(down).toHaveLength(1);
+});
+
+test("a board that comes back with a device that changed is announced, and one that comes back the same is not", async () => {
+  const errors = [{}, {}, { error: "loose wire" }];
+  let links = 0;
+  const { provider } = await board((m, _say, socket) => void (m.op === "command" && socket.destroy()), {
+    hello: (m) => {
+      const left = { name: "left", kind: "motor", ...errors[links++] };
+      return { id: m.id, ok: true, result: { ...READY, devices: [left] } };
+    },
+  });
+  let changes = 0;
+  provider.onDevicesChanged(() => void changes++);
+  const seen: [boolean, number][] = [];
+  for (const _ of errors) {
+    const [left] = await provider.devices();
+    seen.push([left!.description.includes("loose wire"), changes]);
+    await failure(run(provider));
+  }
+  expect(seen).toEqual([
+    [false, 0],
+    [false, 0],
+    [true, 1],
+  ]);
+});
+
 test("an answer that never comes does not hang, though the board lives", async () => {
   const { provider } = await board();
   const e = await failure(run(provider)); // 300 ms of bound, 500 to settle, 700 of link
