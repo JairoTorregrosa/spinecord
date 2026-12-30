@@ -517,10 +517,18 @@ export class Esp32Provider implements Provider {
         clamped: r.clamped === true,
         reason: r.reason as StopReason,
         ms: r.ms as number,
+        ...(r.reason === "stalled" ? { check: this.stallCheck(spec) } : {}),
       };
     } finally {
       signal.removeEventListener("abort", abort);
     }
+  }
+  /** What makes a wheel stall that nothing holds. */
+  private stallCheck({ id, kind }: DeviceSpec): string {
+    const { pair } = this.o.config;
+    const names = kind === "motor_pair" && pair ? [pair.left, pair.right] : [id.slice(ESP32.length + 1)];
+    const where = names.map((n) => `hardware.motors.${n}.min_duty_pct`).join(" and ");
+    return `If nothing holds the wheel, its motor needs more power to start than the robot file says (raise ${where}), or its encoder does not count (check the wire).`;
   }
   async stop(): Promise<{ motors_stopped: boolean }> {
     if (this.state !== "ready") await this.ensure();
@@ -596,7 +604,7 @@ function describe(
             name: "stalled",
             type: "boolean",
             description:
-              "true when its last motion ended because its encoder counted nothing. With nothing holding the wheel, check two things: hardware.motors min_duty_pct in the robot file (too low, and the motor does not start) and the encoder's wire (the wheel turns uncounted).",
+              "true when its last motion ended because its encoder counted nothing. With nothing holding the wheel, check two things: hardware.motors min_duty_pct in the robot file (too low, and the motor does not start: raise it) and the encoder's wire (the wheel turns uncounted).",
           },
           number("power_pct", "pct", "Power being applied, signed.", { range: [-100, 100] }),
         ],

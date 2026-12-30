@@ -602,9 +602,20 @@ function withLanCertPair(argv: string[]): string[] {
   return [...argv.slice(0, i), `--lan-cert=${cert}`, `--lan-key=${key}`, ...argv.slice(i + 3)];
 }
 
+/** parseArgs, except that its message for a word that belongs to no flag quotes it, and the word may be a secret. */
+const readFlags: typeof parseArgs = (o) => {
+  try {
+    return parseArgs(o);
+  } catch (e) {
+    if ((e as { code?: string }).code !== "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL") throw e;
+    // oxlint-disable-next-line eslint/preserve-caught-error -- the cause quotes the word
+    throw new Error("a word on the command line belongs to no flag (it is not shown here). Quote a value with spaces");
+  }
+};
+
 /** Reads the command line and every file it names. Throws with a message for the person at the terminal. */
 export function loadConfig(argv: string[], drivers: Registry = DRIVERS): LocalConfig {
-  const { values } = parseArgs({
+  const { values } = readFlags({
     args: withLanCertPair(withExampleRobot(argv, drivers)),
     strict: true,
     allowPositionals: false,

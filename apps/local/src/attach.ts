@@ -83,8 +83,9 @@ export function keepAttached(
       closed ??= reason;
       if (live !== link || ended) return;
       live = null;
+      const lost = link.taken?.(); // asked first: the stop that detach sends opens the link anew
       robot.detach(`the link to the robot closed: ${reason}`);
-      if (link.taken?.()) robot.attachFailed(reason, "taken");
+      if (lost) robot.attachFailed(reason, "taken");
       o.log("gone", { why: reason });
       void link.close().catch(() => {});
       again();

@@ -46,18 +46,29 @@ function withEnv<T>(token: string | undefined, use: () => T): T {
 
 describe("configured", () => {
   test("a token given in place of its file is printed by nothing, --doctor's commands included", async () => {
-    const args = ["--esp32", CAR, "--token-file", SECRET];
-    expect(() => loadConfig(args)).toThrow("never the token");
-    const claude = `spinecord:\n  Scope: Local config\n  Args: ${MAIN} ${args.join(" ")}\n`;
-    for (const out of ["", claude]) {
-      const run = async () => ({ code: out ? 0 : 1, out, timedOut: false });
-      const { lines } = await doctor(
-        { robotArgs: args, assistant: false },
-        { ...realProbes(), which: () => "claude", run },
-      );
-      expect(JSON.stringify(lines)).toContain("--token-file <file>");
-      expect(JSON.stringify(lines)).not.toContain(SECRET);
-    }
+    // as itself, like a path, cut in two by a space, with no flag at all
+    for (const [given, says] of [
+      [["--token-file", SECRET], "never the token"],
+      [["--token-file", `/${SECRET}`], "never the token"],
+      [["--token-file", `~/${SECRET}`], "never the token"],
+      [[`--token-file=${SECRET}`], "never the token"],
+      [["--token-file", "my", SECRET], "belongs to no flag"],
+      [[SECRET], "belongs to no flag"],
+    ] as const)
+      for (const registered of [false, true]) {
+        const args = ["--esp32", CAR, ...given];
+        expect(() => loadConfig(args)).toThrow(says);
+        const out = registered ? `spinecord:\n  Scope: Local config\n  Args: ${MAIN} ${args.join(" ")}\n` : "";
+        const run = async () => ({ code: out ? 0 : 1, out, timedOut: false });
+        const { lines } = await doctor(
+          { robotArgs: args, assistant: false },
+          { ...realProbes(), which: () => "claude", run },
+        );
+        expect(JSON.stringify(lines)).toContain(
+          given[0].startsWith("--token") ? "--esp32 ... --token-file ..." : "--esp32 ...",
+        );
+        expect(JSON.stringify(lines)).not.toContain(SECRET);
+      }
   });
   test("--doctor warns of a token file others can open, where files have permissions", async () => {
     const at = async (mode: number | null, filesOnly = false) => {
@@ -244,6 +255,25 @@ describe("over a real socket", () => {
       await served.cut();
     }
   }, 40_000);
+
+  test("a robot another server took says so at once, not after the next attempt", async () => {
+    const served = await serveBoard(board());
+    const at = `127.0.0.1:${served.address.port}`;
+    const config = loadConfig(["--esp32", CAR, "--address", at, "--token-file", KEY]);
+    const servers: Fleet[] = [];
+    try {
+      for (let i = 0; i < 2; i++) {
+        servers.push(await buildFleet(config, { log: () => {}, reconnectMs: 60_000 }));
+        await until("online", async () => servers[i]!.robots[0]!.listing().link === "online");
+      }
+      await until("the first one offline", async () => servers[0]!.robots[0]!.listing().link === "offline");
+      const { envelope } = await callTool(servers[0]!.robots, "list_robots", {});
+      expect((envelope as any).data.robots[0].connect).toContain("another server drives this robot");
+    } finally {
+      for (const s of servers) await s.shutdown();
+      await served.cut();
+    }
+  });
 
   test("two servers: the later one has the robot, the earlier one says so and waits, and has it back when that one ends", async () => {
     const sim = board();
@@ -434,6 +464,46 @@ describe("the twin of the example car", () => {
     await sleep(50);
     expect(naps).toBe(0);
   });
+
+  test("motors weaker than the file says: long slow moves arrive, and one that cannot start says what to raise", async () => {
+    const car = JSON.parse(readFileSync(CAR, "utf8"));
+    const on = async (
+      dead_duty_pct: number,
+      use: (move: (tool: string, args: any) => Promise<any>) => Promise<void>,
+    ) => {
+      const twin = { ...car.twin, esp32: { dead_duty_pct } };
+      const config = loadConfig(["--twin", file("weak.json", { ...car, twin }), "--world", file("big.json", big)]);
+      const fleet = await buildFleet(config, { log: () => {}, clock: new FakeClock() });
+      const call = (tool: string, args: any) => callTool(fleet.robots, tool, { robot_id: "car-sim", ...args });
+      await use(async (tool, args) => ((await call(tool, args)).envelope as any).data);
+      await fleet.shutdown();
+    };
+    const room = JSON.parse(readFileSync(join(REPO, "apps", "local", "examples", "room.json"), "utf8"));
+    const big = {
+      ...room,
+      arena: { width_cm: 600, height_cm: 600 },
+      start: { x: 300, y: 300, heading_deg: 0 },
+      points: [],
+    };
+    // moves of more than one operation of 3 s: the time ends some of them in the middle of a push
+    for (const dead of [25, 35])
+      await on(dead, async (move) => {
+        for (const [tool, args] of [
+          ["drive", { distance_cm: 60 }],
+          ["drive", { distance_cm: -80 }],
+          ["arc", { radius_cm: 20, angle_deg: 60, direction: "forward" }],
+          ["arc", { radius_cm: 40, angle_deg: 60, direction: "backward" }],
+        ] as const)
+          expect((await move(tool, { ...args, speed_pct: 10 })).reason).toBe("completed");
+      });
+    await on(70, async (move) => {
+      const { reason, problem } = await move("drive", { distance_cm: 20 });
+      expect(reason).toBe("stalled");
+      expect(problem).toContain("raise hardware.motors.left.min_duty_pct and hardware.motors.right.min_duty_pct");
+      const args = { device: "esp32.left", command: "run_degrees", args: { degrees: 90, speed_pct: 20 } };
+      expect((await move("command_device", args)).problem).toContain("raise hardware.motors.left.min_duty_pct)");
+    });
+  }, 30_000);
 
   test("in real time, a stop in the middle of a drive stops it there", async () => {
     const s = await startServer(["--twin", CAR], MAIN);

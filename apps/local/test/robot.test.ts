@@ -486,6 +486,7 @@ describe("a brick that loses a reply", () => {
     expect(out.envelope.next[0]).toBe("read_all");
     expect(out.envelope.next).not.toContain("drive");
     expect(!out.envelope.ok && out.envelope.error.message).toContain("may have partly happened");
+    expect(!out.envelope.ok && out.envelope.error.message).not.toMatch(/[a-z] The /);
     expect(out.moved).toBe(true);
     expect(mock.left).toBeGreaterThan(0); // the first operation did run
   });
