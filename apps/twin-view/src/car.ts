@@ -168,7 +168,7 @@ function buildCar(m: RobotMeta): RobotModel {
 
   // ---------------------------------------------------------------- what it rolls on
   const spinning: { device: string; parts: THREE.Group[] }[] = [];
-  let free: ReturnType<typeof caster> | null = null;
+  let free: (ReturnType<typeof caster> & { x: number }) | null = null;
   const d = m.drivetrain;
   const k = l.motor;
   const motorZ = T / 2 - l.tyre / 2 - 0.52 - 0.98 * k,
@@ -207,7 +207,8 @@ function buildCar(m: RobotMeta): RobotModel {
     const end = B >= F ? -1 : 1;
     const tall = deck - PLATE / 2;
     const reach = 1.75 * (tall / 4.6) + 0.2;
-    free = caster(s, s.group(group, [end < 0 ? -B + reach : F - reach, 0, 0]), tall);
+    const x = end < 0 ? -B + reach : F - reach;
+    free = { ...caster(s, s.group(group, [x, 0, 0]), tall), x };
   } else {
     // no pair moves this one: the plate stands on four posts
     for (const x of [-B + 1.2, F - 1.6])
@@ -382,11 +383,13 @@ function buildCar(m: RobotMeta): RobotModel {
       }
     }
 
-  // the body's, and a darker one where each tyre stands
+  // the body's, and a darker one where each tyre and the caster stand
   const tyres = d ? [T / 2, -T / 2] : [];
   contactShadow(kit, [
     footprintPatch(m.world.body),
     ...tyres.map((y) => ({ x: 0, y, long: 1.5 * R, wide: 1.7 * l.tyre, dark: 0.75 })),
+    // its wheel trails the pin it turns on
+    ...(free ? [{ x: free.x - 0.36 * free.r, y: 0, long: 2 * free.r, wide: 1.6 * free.r, dark: 0.75 }] : []),
   ]);
   mergeKit(kit);
   // nothing else is on its way: the model is whole

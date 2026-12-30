@@ -109,6 +109,19 @@ describe.each(CARS)("%s car", (_name, o) => {
   const m = meta(o);
   const { body } = m.world,
     d = m.drivetrain!;
+  test("its caster stands on the floor too, in a shadow of its own", () => {
+    const model = build(o);
+    const sole = vertices(model).filter((v) => v.z < 0.05 && Math.abs(v.y) < 1.5);
+    expect(sole.length).toBeGreaterThan(0);
+    const at = sole.reduce((a, v) => a + v.x, 0) / sole.length;
+    const shadows: number[] = [];
+    model.group.traverse((x) => {
+      if (((x as THREE.Mesh).material as THREE.Material | undefined)?.depthWrite === false && x.position.z === 0)
+        shadows.push(Math.abs(x.position.x - at));
+    });
+    expect(Math.min(...shadows)).toBeLessThan(0.1);
+  });
+
   test("rolls on tyres of the file's diameter, a track apart, that just touch the floor", () => {
     const tyres = vertices(build(o)).filter((v) => v.color === RUBBER);
     for (const side of [1, -1]) {
