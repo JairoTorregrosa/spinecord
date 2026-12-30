@@ -323,6 +323,7 @@ function setFocus(id: string | null): void {
   }
   cur = null;
   from = shown = null;
+  pushedAt = -Infinity; // the last robot's push
   trail.feed.reset(focus ? driveLimits(focus) : { cm_s: 0, rad_s: 0 });
   const pieces = focus?.world.terrain;
   trail.path.ground = pieces && pieces.length > 0 ? (x, y) => heightAt(pieces, x, y) : null;
