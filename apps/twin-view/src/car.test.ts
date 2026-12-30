@@ -4,7 +4,9 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import type { RobotModel } from "./bodies";
 import type { MotorMeta, RobotMeta, RobotState, SensorKind } from "./messages";
+import { SensorRayView } from "./rays";
 import { poseOfBody } from "./sensor-pose";
+import { Stillness } from "./still";
 
 // the page's globals the body reads: its address, and a canvas that only takes the drawing of the contact shadow
 const g = globalThis as Record<string, any>;
@@ -254,4 +256,25 @@ test("static parts are merged: a car costs a few dozen draw calls and a bounded 
   console.log(`car: ${calls} draw calls, ${triangles} triangles`);
   expect(calls).toBeLessThan(60);
   expect(triangles).toBeLessThan(120_000);
+});
+
+test("a car that stands still is not drawn again: nothing of it or of its rays changes by being drawn", () => {
+  const m = build();
+  const scene = new THREE.Scene();
+  scene.add(m.group, new SensorRayView().group);
+  const still = new Stillness();
+  const frame = (timeS: number) => {
+    m.update(state(), {}, timeS);
+    scene.updateMatrixWorld();
+    return still.changed(scene, [], []);
+  };
+  expect(frame(0)).toBe(true);
+  expect(frame(1)).toBe(false);
+  // three.js draws such a material in two passes, and each time marks it changed
+  const twoPass: string[] = [];
+  scene.traverse((o) => {
+    const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+    if (mat?.transparent && mat.side === THREE.DoubleSide && !mat.forceSinglePass) twoPass.push(mat.type);
+  });
+  expect(twoPass).toEqual([]);
 });
